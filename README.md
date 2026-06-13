@@ -1,19 +1,15 @@
 # Olive Young Reviews
 
-Tool-friendly CLI and runtime-neutral TypeScript toolset for fetching Olive Young product reviews from the observed mobile cursor JSON API.
+Python CLI for fetching Olive Young product reviews from the observed mobile cursor JSON API using `curl-cffi` Chrome impersonation.
 
-The package exposes two public surfaces:
+The CLI is `oyreviews`. It warms up an Olive Young session, POSTs to `https://m.oliveyoung.co.kr/review/api/v2/reviews/cursor`, paginates with returned cursors, deduplicates by `reviewId`, and returns normalized review rows.
 
-- CLI: `oyreviews`
-- SDK: `oliveyoung-reviews/toolset`
+## Install
 
-It is based on the API facts captured in `handoff.md`: warm up an Olive Young session to collect cookies, POST to `https://m.oliveyoung.co.kr/review/api/v2/reviews/cursor`, paginate with the returned cursors, dedupe by `reviewId`, and return normalized rows.
-
-## Install and build
+This project uses `uv`.
 
 ```sh
-bun install
-bun run build
+uv sync
 ```
 
 ## CLI
@@ -21,54 +17,81 @@ bun run build
 Inspect help before running live fetches:
 
 ```sh
-oyreviews --help
-oyreviews fetch-reviews --help
+uv run oyreviews --help
+uv run oyreviews fetch-reviews --help
 ```
 
 Validate or extract a product id without network access:
 
 ```sh
-oyreviews normalize-product --product-url 'https://www.oliveyoung.co.kr/store/goods/getGoodsDetail.do?goodsNo=A000000239676' --pretty
+uv run oyreviews normalize-product --product-url 'https://www.oliveyoung.co.kr/store/goods/getGoodsDetail.do?goodsNo=A000000239676' --pretty
 ```
+
+`--product-url` is intentionally strict: it accepts Olive Young hosts only. If you have only the id, use `--goods-number` instead.
 
 Fetch reviews as JSON on stdout:
 
 ```sh
-oyreviews fetch-reviews --goods-number A000000239676 --count 50 --pretty
+uv run oyreviews fetch-reviews --goods-number A000000239676 --count 50 --pretty
+```
+
+Fetch 500 reviews with the empirically verified default page size of 50:
+
+```sh
+uv run oyreviews fetch-reviews --goods-number A000000239676 --count 500 --page-size 50 --pretty
 ```
 
 Write Excel-friendly UTF-8-BOM CSV while keeping stdout as a JSON status envelope:
 
 ```sh
-oyreviews fetch-reviews --goods-number A000000239676 --count 200 --format csv --out reviews.csv
+uv run oyreviews fetch-reviews --goods-number A000000239676 --count 200 --format csv --out reviews.csv
 ```
 
-## Toolset SDK
+Use an optional delay if Olive Young rejects short sequential systematic requests:
 
-```ts
-import { createOliveYoungReviewsToolset } from "oliveyoung-reviews/toolset";
-
-const toolset = createOliveYoungReviewsToolset();
-console.log(toolset.listOperations());
-
-const validation = toolset.validateInput("fetch-reviews", {
-  goodsNumber: "A000000239676",
-  count: 50,
-});
-
-if (validation.ok) {
-  const result = await toolset.execute("fetch-reviews", validation.input);
-  console.log(result);
-}
+```sh
+uv run oyreviews fetch-reviews --goods-number A000000239676 --count 500 --delay-ms 250 --pretty
 ```
 
-## Operations
+## Output contract
 
-- `normalize-product`: validates a `goodsNumber` or extracts one from a product URL. No network.
-- `fetch-reviews`: warms up cookies, calls the cursor API, deduplicates by `reviewId`, and returns normalized review rows with pagination, metadata, references, and warnings.
+Commands print exactly one structured JSON object to stdout on success and failure. Help text is the only non-JSON stdout mode. Stderr is reserved for diagnostics and should not be needed for normal machine parsing.
+
+Success envelopes include:
+
+- `ok: true`
+- `command`
+- normalized `input`
+- operation `result`
+- `metadata`
+- top-level `references`
+- top-level `warnings`
+
+Failure envelopes include:
+
+- `ok: false`
+- `command`
+- structured `error` with retry/recovery guidance when available
+- `metadata`
+- `warnings`
+
+## Tests
+
+Run normal tests without live network requests:
+
+```sh
+uv run pytest
+```
+
+Run opt-in live tests that make actual Olive Young requests:
+
+```sh
+LIVE_OLIVEYOUNG_TESTS=1 uv run pytest
+```
 
 ## Source and risk notes
 
-- `DATETIME_DESC` and `ALL` are verified from the handoff; other `sortType` and `reviewType` values are passed through but unverified.
-- Plain Node/Bun `fetch` may fail if Olive Young starts enforcing TLS fingerprinting. If responses are HTML or 403 despite warmup cookies, use a browser fallback or a Chrome-impersonating transport outside this Node CLI.
+- `curl-cffi` is used because plain Node/Bun `fetch` returned `403 text/html` from the live review cursor API in this environment, while `curl-cffi` with Chrome impersonation returned `200 application/json`.
+- Page size is source-sensitive. Testing showed `--page-size 50` reached 500 reviews cleanly for `A000000239676`, `20` stopped at 200, and `100` returned no reviews in the smoke script.
+- `DATETIME_DESC` and `ALL` are verified. Other `sortType` and `reviewType` values are passed through but unverified.
 - Check Olive Young's terms, robots guidance, rate limits, and compliance requirements before scaling collection.

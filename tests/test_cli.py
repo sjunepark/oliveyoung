@@ -1,0 +1,78 @@
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+
+def run_cli(args):
+    return subprocess.run(
+        [sys.executable, "-m", "oliveyoung_reviews.cli", *args],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+    )
+
+
+def test_prints_root_help():
+    result = run_cli(["--help"])
+
+    assert result.returncode == 0
+    assert "Olive Young Reviews CLI" in result.stdout
+    assert result.stderr == ""
+
+
+def test_normalizes_product_id_as_one_json_success_object():
+    result = run_cli(["normalize-product", "--goods-number", "A000000239676"])
+
+    assert result.returncode == 0
+    assert result.stderr == ""
+    parsed = json.loads(result.stdout)
+    assert parsed["ok"] is True
+    assert parsed["command"] == "normalize-product"
+    assert parsed["result"]["goodsNumber"] == "A000000239676"
+    assert parsed["result"]["source"] == "goodsNumber"
+    assert parsed["warnings"] == []
+    assert parsed["references"][0]["label"] == "Olive Young product page"
+
+
+def test_rejects_invalid_command_as_one_json_failure_object():
+    result = run_cli(["bad-command"])
+
+    assert result.returncode != 0
+    assert result.stderr == ""
+    parsed = json.loads(result.stdout)
+    assert parsed["ok"] is False
+    assert parsed["command"] == "bad-command"
+    assert parsed["error"]["code"] == "invalid_request"
+    assert parsed["error"]["recoverable"] is True
+    assert parsed["error"]["recoveryAction"] == {"kind": "inspect_tool_help"}
+
+
+def test_rejects_foreign_product_url_with_clear_retry_guidance():
+    result = run_cli(["normalize-product", "--product-url", "https://example.com/item?goodsNo=A000000239676"])
+
+    assert result.returncode == 2
+    assert result.stderr == ""
+    parsed = json.loads(result.stdout)
+    assert parsed["error"]["parameter"] == "productUrl"
+    assert "--goods-number" in parsed["error"]["recoveryHint"]
+
+
+def test_csv_requires_out_before_network_request():
+    result = run_cli(["fetch-reviews", "--goods-number", "A000000239676", "--format", "csv"])
+
+    assert result.returncode == 2
+    assert result.stderr == ""
+    parsed = json.loads(result.stdout)
+    assert parsed["error"]["code"] == "invalid_request"
+    assert parsed["error"]["parameter"] == "out"
+
+
+def test_command_help_mentions_optional_delay_and_page_size_default():
+    result = run_cli(["fetch-reviews", "--help"])
+
+    assert result.returncode == 0
+    assert "--page-size <n>" in result.stdout
+    assert "default 50" in result.stdout
+    assert "Use this if the server rejects short sequential systematic requests" in result.stdout

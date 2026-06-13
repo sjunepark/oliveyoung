@@ -73,21 +73,21 @@ The user now explicitly wants to migrate to a Python project using `curl-cffi`, 
 
 ## Implementation plan
 
-- [ ] Create a `uv`-managed Python project, with `pyproject.toml` and a console script entry point for `oyreviews`.
-- [ ] Remove the TypeScript/Bun files outright; do not keep a compatibility wrapper or the `./toolset` SDK.
-- [ ] Create Python package modules for product parsing, review normalization, cursor client, error types, and CLI rendering.
-- [ ] Add `curl-cffi` as a runtime dependency.
-- [ ] Port product normalization from `src/product.ts`, including goods number format `A` + 12 digits and strict Olive Young product URL host validation.
-- [ ] Implement a `CurlCffiOliveYoungReviewsClient` with Chrome impersonation, warmup requests, cursor POSTs, timeout handling, deduplication, and pagination.
-- [ ] Add an optional page-size CLI flag, likely `--page-size`, defaulting to `50`; document that `50` is the empirically verified default and larger values should be used cautiously.
-- [ ] Add an optional CLI delay flag, likely `--delay-ms`, defaulting to `0`; help text should say to use it if the server rejects short sequential systematic requests.
-- [ ] Preserve JSON stdout envelopes for CLI success/failure and stderr only for diagnostics.
-- [ ] Preserve structured errors for non-JSON responses, HTTP failures, validation failures, and exhausted/rejected source responses.
-- [ ] Preserve CSV export behavior if keeping the current CLI contract: require `--out` for CSV so stdout remains JSON.
-- [ ] Port tests from the TypeScript implementation to Python tests with mocked transport/session behavior.
-- [ ] Add a gated live test or documented smoke command for `A000000239676`, including 500-review smoke guidance.
-- [ ] Update `README.md` to describe Python setup, CLI usage, optional delay guidance, and the `curl-cffi` transport rationale.
-- [ ] Run local validation and a live smoke test.
+- [x] Create a `uv`-managed Python project, with `pyproject.toml` and a console script entry point for `oyreviews`.
+- [x] Remove the TypeScript/Bun files outright; do not keep a compatibility wrapper or the `./toolset` SDK.
+- [x] Create Python package modules for product parsing, review normalization, cursor client, error types, and CLI rendering.
+- [x] Add `curl-cffi` as a runtime dependency.
+- [x] Port product normalization from `src/product.ts`, including goods number format `A` + 12 digits and strict Olive Young product URL host validation.
+- [x] Implement a `CurlCffiOliveYoungReviewsClient` with Chrome impersonation, warmup requests, cursor POSTs, timeout handling, deduplication, and pagination.
+- [x] Add an optional page-size CLI flag, likely `--page-size`, defaulting to `50`; document that `50` is the empirically verified default and larger values should be used cautiously.
+- [x] Add an optional CLI delay flag, likely `--delay-ms`, defaulting to `0`; help text should say to use it if the server rejects short sequential systematic requests.
+- [x] Preserve JSON stdout envelopes for CLI success/failure and stderr only for diagnostics.
+- [x] Preserve structured errors for non-JSON responses, HTTP failures, validation failures, and exhausted/rejected source responses.
+- [x] Preserve CSV export behavior if keeping the current CLI contract: require `--out` for CSV so stdout remains JSON.
+- [x] Port tests from the TypeScript implementation to Python tests with mocked transport/session behavior.
+- [x] Add a gated live test or documented smoke command for `A000000239676`, including 500-review smoke guidance.
+- [x] Update `README.md` to describe Python setup, CLI usage, optional delay guidance, and the `curl-cffi` transport rationale.
+- [x] Run local validation and a live smoke test.
 
 ## Likely files and areas
 
@@ -144,14 +144,58 @@ LIVE_OLIVEYOUNG_TESTS=1 uv run pytest
 
 ## Open questions
 
-None currently. Product URL validation should be strict, page size should be an optional flag defaulting to `50`, and live tests should be opt-in behind an environment variable.
+None currently. Product URL validation is strict, page size is an optional flag defaulting to `50`, and live tests are opt-in behind `LIVE_OLIVEYOUNG_TESTS=1`.
 
 ## Progress notes
 
-Use this section during `/progress-run` to record completed work, blockers, validation, and next steps.
+2026-06-13:
+
+- Migrated the project to a `uv`-managed Python package with `pyproject.toml`, `uv.lock`, and console script `oyreviews = oliveyoung_reviews.cli:main`.
+- Removed the tracked TypeScript/Bun implementation files, build script, Bun lockfile, TypeScript tests, and TypeScript package metadata.
+- Added Python modules under `src/oliveyoung_reviews/`:
+  - `cli.py` for JSON-envelope CLI parsing/rendering.
+  - `client.py` for `curl-cffi` Chrome-impersonated warmup, cursor POSTs, pagination, dedupe, and source errors.
+  - `product.py` for goods number parsing and strict Olive Young host URL validation.
+  - `reviews.py` for normalization and UTF-8-BOM CSV output.
+  - `errors.py` for structured validation/source error serialization.
+- Added Python tests under `tests/`, including mocked client coverage, CLI envelope checks, strict foreign-host URL rejection, CSV behavior, and an opt-in live test gated by `LIVE_OLIVEYOUNG_TESTS=1`.
+- Updated `README.md` for Python/uv setup, optional `--delay-ms`, optional `--page-size` defaulting to `50`, strict product URL validation, CSV export, and curl-cffi rationale.
+- Updated `.gitignore` for Python artifacts such as `.venv/`, `__pycache__/`, `.pytest_cache/`, `*.egg-info/`, `build/`, and `dist/`.
+
+Validation completed:
+
+```bash
+uv sync
+uv run pytest
+uv run oyreviews normalize-product --product-url 'https://www.oliveyoung.co.kr/store/goods/getGoodsDetail.do?goodsNo=A000000239676' --pretty
+uv run oyreviews normalize-product --product-url 'https://example.com/item?goodsNo=A000000239676' --pretty
+uv run oyreviews fetch-reviews --help | grep -E -- '--page-size|--delay-ms'
+uv run oyreviews fetch-reviews --goods-number A000000239676 --count 1 --pretty
+uv run oyreviews fetch-reviews --goods-number A000000239676 --count 500 --page-size 50
+uv run oyreviews fetch-reviews --goods-number A000000239676 --count 500 --page-size 50 --delay-ms 250
+LIVE_OLIVEYOUNG_TESTS=1 uv run pytest
+uv run oyreviews fetch-reviews --goods-number A000000239676 --count 2 --format csv --out .tmp/reviews.csv --pretty
+uv build
+```
+
+Results:
+
+- `uv run pytest`: 12 passed, 1 skipped; live test skipped by default.
+- `LIVE_OLIVEYOUNG_TESTS=1 uv run pytest`: 13 passed.
+- Live `fetch-reviews --count 1`: passed with `200 application/json`, one review, page size `50`, delay `0`.
+- Live 500-review no-delay smoke: passed with 500 returned, 10 pages, 0 duplicates, page size `50`, delay `0`.
+- Live 500-review delayed smoke: passed with 500 returned, 10 pages, 0 duplicates, page size `50`, delay `250`.
+- CSV smoke wrote `.tmp/reviews.csv` with UTF-8 BOM and returned a JSON status envelope.
+- `uv build`: built source distribution and wheel successfully.
+
+Commits created during this run:
+
+- `feat: migrate reviews CLI to Python curl-cffi` (this migration commit; see `git log -1` for the current hash)
+
+Remaining blockers or follow-up work: none identified for this plan.
 
 ## Next command
 
 ```text
-/progress-run PLAN-PYTHON-CURL-CFFI.md
+# Plan complete; no further /progress-run command is needed.
 ```
