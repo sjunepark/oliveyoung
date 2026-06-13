@@ -215,7 +215,7 @@ def _validate_range(operation: str, input_data: Dict[str, Any], name: str, minim
     )
 
 
-def normalize_product_operation(input_data: Dict[str, Any]) -> Dict[str, Any]:
+def normalize_product_input(input_data: Dict[str, Any]) -> Dict[str, Any]:
     product = resolve_product_identifier(
         goods_number=input_data.get("goodsNumber"),
         product_url=input_data.get("productUrl"),
@@ -224,12 +224,10 @@ def normalize_product_operation(input_data: Dict[str, Any]) -> Dict[str, Any]:
         "goodsNumber": product.goods_number,
         "source": product.source,
         **({"productUrl": product.product_url} if product.product_url else {}),
-        "references": [product_reference(product.goods_number)],
-        "warnings": [],
     }
 
 
-def fetch_reviews_operation(input_data: Dict[str, Any]) -> Dict[str, Any]:
+def normalize_fetch_reviews_input(input_data: Dict[str, Any]) -> Dict[str, Any]:
     _validate_range("fetch-reviews", input_data, "count", 1, 1000)
     _validate_range("fetch-reviews", input_data, "pageSize", 1, 100)
     _validate_range("fetch-reviews", input_data, "delayMs", 0, 10000)
@@ -237,15 +235,39 @@ def fetch_reviews_operation(input_data: Dict[str, Any]) -> Dict[str, Any]:
         goods_number=input_data.get("goodsNumber"),
         product_url=input_data.get("productUrl"),
     )
+    return {
+        "goodsNumber": product.goods_number,
+        "productSource": product.source,
+        **({"productUrl": product.product_url} if product.product_url else {}),
+        "count": input_data.get("count", 50),
+        "pageSize": input_data.get("pageSize", 50),
+        "sortType": input_data.get("sortType", "DATETIME_DESC"),
+        "reviewType": input_data.get("reviewType", "ALL"),
+        "delayMs": input_data.get("delayMs", 0),
+        "includeRaw": input_data.get("includeRaw") is True,
+    }
+
+
+def normalize_product_operation(operation_input: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "goodsNumber": operation_input["goodsNumber"],
+        "source": operation_input["source"],
+        **({"productUrl": operation_input["productUrl"]} if operation_input.get("productUrl") else {}),
+        "references": [product_reference(operation_input["goodsNumber"])],
+        "warnings": [],
+    }
+
+
+def fetch_reviews_operation(operation_input: Dict[str, Any]) -> Dict[str, Any]:
     client = CurlCffiOliveYoungReviewsClient()
     return client.fetch_reviews(
-        goods_number=product.goods_number,
-        count=input_data.get("count", 50),
-        page_size=input_data.get("pageSize", 50),
-        sort_type=input_data.get("sortType", "DATETIME_DESC"),
-        review_type=input_data.get("reviewType", "ALL"),
-        delay_ms=input_data.get("delayMs", 0),
-        include_raw=input_data.get("includeRaw") is True,
+        goods_number=operation_input["goodsNumber"],
+        count=operation_input["count"],
+        page_size=operation_input["pageSize"],
+        sort_type=operation_input["sortType"],
+        review_type=operation_input["reviewType"],
+        delay_ms=operation_input["delayMs"],
+        include_raw=operation_input["includeRaw"],
     )
 
 
@@ -330,11 +352,13 @@ def run(argv: Optional[List[str]] = None) -> int:
         validate_output_options(command, cli)
 
         if command == "normalize-product":
-            result = normalize_product_operation(input_data)
+            operation_input = normalize_product_input(input_data)
+            result = normalize_product_operation(operation_input)
         else:
-            result = fetch_reviews_operation(input_data)
+            operation_input = normalize_fetch_reviews_input(input_data)
+            result = fetch_reviews_operation(operation_input)
 
-        print_json(success_envelope(command, input_data, result, cli), pretty)
+        print_json(success_envelope(command, operation_input, result, cli), pretty)
         return 0
     except (ProductIdentifierError, ValidationError) as error:
         failure_envelope(command, error, pretty)

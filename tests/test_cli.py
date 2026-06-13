@@ -1,7 +1,8 @@
 import json
 import subprocess
 import sys
-from pathlib import Path
+
+from oliveyoung_reviews import cli as cli_module
 
 
 def run_cli(args):
@@ -30,6 +31,7 @@ def test_normalizes_product_id_as_one_json_success_object():
     parsed = json.loads(result.stdout)
     assert parsed["ok"] is True
     assert parsed["command"] == "normalize-product"
+    assert parsed["input"] == {"goodsNumber": "A000000239676", "source": "goodsNumber"}
     assert parsed["result"]["goodsNumber"] == "A000000239676"
     assert parsed["result"]["source"] == "goodsNumber"
     assert parsed["warnings"] == []
@@ -47,6 +49,20 @@ def test_rejects_invalid_command_as_one_json_failure_object():
     assert parsed["error"]["code"] == "invalid_request"
     assert parsed["error"]["recoverable"] is True
     assert parsed["error"]["recoveryAction"] == {"kind": "inspect_tool_help"}
+
+
+def test_normalizes_product_url_in_success_envelope_input():
+    product_url = "https://www.oliveyoung.co.kr/store/goods/getGoodsDetail.do?goodsNo=A000000239676"
+    result = run_cli(["normalize-product", "--product-url", product_url])
+
+    assert result.returncode == 0
+    assert result.stderr == ""
+    parsed = json.loads(result.stdout)
+    assert parsed["input"] == {
+        "goodsNumber": "A000000239676",
+        "source": "productUrl",
+        "productUrl": product_url,
+    }
 
 
 def test_rejects_foreign_product_url_with_clear_retry_guidance():
@@ -76,3 +92,38 @@ def test_command_help_mentions_optional_delay_and_page_size_default():
     assert "--page-size <n>" in result.stdout
     assert "default 50" in result.stdout
     assert "Use this if the server rejects short sequential systematic requests" in result.stdout
+
+
+def test_fetch_success_envelope_reports_effective_defaults(monkeypatch, capsys):
+    class FakeClient:
+        def fetch_reviews(self, **kwargs):
+            return {
+                "goodsNumber": kwargs["goods_number"],
+                "reviews": [],
+                "pagination": {"requestedCount": kwargs["count"], "returnedCount": 0},
+                "metadata": {
+                    "pageSize": kwargs["page_size"],
+                    "delayMs": kwargs["delay_ms"],
+                    "sortType": kwargs["sort_type"],
+                    "reviewType": kwargs["review_type"],
+                },
+                "references": [],
+                "warnings": [],
+            }
+
+    monkeypatch.setattr(cli_module, "CurlCffiOliveYoungReviewsClient", FakeClient)
+
+    exit_code = cli_module.run(["fetch-reviews", "--goods-number", "A000000239676", "--count", "1"])
+
+    assert exit_code == 0
+    parsed = json.loads(capsys.readouterr().out)
+    assert parsed["input"] == {
+        "goodsNumber": "A000000239676",
+        "productSource": "goodsNumber",
+        "count": 1,
+        "pageSize": 50,
+        "sortType": "DATETIME_DESC",
+        "reviewType": "ALL",
+        "delayMs": 0,
+        "includeRaw": False,
+    }

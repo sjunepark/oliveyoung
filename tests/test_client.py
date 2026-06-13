@@ -1,4 +1,7 @@
+import pytest
+
 from oliveyoung_reviews.client import CurlCffiOliveYoungReviewsClient
+from oliveyoung_reviews.errors import OliveYoungSourceError, serialize_error
 
 
 class FakeResponse:
@@ -62,6 +65,43 @@ class FakeSession:
         )
 
 
+class FailingWarmupSession:
+    def __init__(self):
+        self.headers = {}
+
+    def get(self, url, *, timeout):
+        raise TimeoutError("timed out")
+
+    def post(self, url, *, json, headers, timeout):  # pragma: no cover - warmup fails first
+        raise AssertionError("not reached")
+
+
+class SourceFailurePayloadSession:
+    def __init__(self):
+        self.headers = {}
+
+    def get(self, url, *, timeout):
+        return FakeResponse(headers={"content-type": "text/html;charset=UTF-8"}, text="ok")
+
+    def post(self, url, *, json, headers, timeout):
+        return FakeResponse(
+            {"status": "FAIL", "message": "blocked", "data": None},
+            headers={"content-type": "application/json"},
+            text='{"status":"FAIL"}',
+        )
+
+
+class FailingPostSession:
+    def __init__(self):
+        self.headers = {}
+
+    def get(self, url, *, timeout):
+        return FakeResponse(headers={"content-type": "text/html;charset=UTF-8"}, text="ok")
+
+    def post(self, url, *, json, headers, timeout):
+        raise TimeoutError("timed out")
+
+
 def test_warms_product_page_posts_cursor_payload_dedupes_and_normalizes():
     session = FakeSession()
     client = CurlCffiOliveYoungReviewsClient(session=session)
@@ -93,3 +133,45 @@ def test_warms_product_page_posts_cursor_payload_dedupes_and_normalizes():
     assert result["reviews"][0]["content"] == "좋아요\r\n재구매합니다"
     assert result["pagination"]["duplicateCount"] == 1
     assert result["metadata"]["pageSize"] == 50
+
+
+def test_wraps_warmup_request_failures_as_source_errors():
+    client = CurlCffiOliveYoungReviewsClient(session=FailingWarmupSession())
+
+    with pytest.raises(OliveYoungSourceError) as error:
+        client.fetch_reviews(goods_number="A000000239676", count=1)
+
+    serialized = serialize_error(error.value)
+    assert serialized["code"] == "request_failed"
+    assert serialized["recoverable"] is True
+    assert serialized["retryable"] is True
+    assert serialized["sourceUrl"] == "https://www.oliveyoung.co.kr/"
+    assert "Retry" in serialized["recoveryHint"]
+
+
+def test_wraps_post_request_failures_as_source_errors():
+    client = CurlCffiOliveYoungReviewsClient(session=FailingPostSession())
+
+    with pytest.raises(OliveYoungSourceError) as error:
+        client.fetch_reviews(goods_number="A000000239676", count=1)
+
+    serialized = serialize_error(error.value)
+    assert serialized["code"] == "request_failed"
+    assert serialized["recoverable"] is True
+    assert serialized["retryable"] is True
+    assert serialized["sourceUrl"] == "https://m.oliveyoung.co.kr/review/api/v2/reviews/cursor"
+    assert "--delay-ms" in serialized["recoveryHint"]
+
+
+def test_wraps_source_failure_payloads_as_source_errors():
+    client = CurlCffiOliveYoungReviewsClient(session=SourceFailurePayloadSession())
+
+    with pytest.raises(OliveYoungSourceError) as error:
+        client.fetch_reviews(goods_number="A000000239676", count=1)
+
+    serialized = serialize_error(error.value)
+    assert serialized["code"] == "unexpected_json_shape"
+    assert serialized["recoverable"] is True
+    assert serialized["retryable"] is True
+    assert serialized["sourceUrl"] == "https://m.oliveyoung.co.kr/review/api/v2/reviews/cursor"
+    assert "cursor API response" in serialized["recoveryHint"]

@@ -72,6 +72,10 @@ def _number_or_none(value: Any) -> Optional[int]:
 def parse_page_data(payload: Any) -> PageData:
     if not isinstance(payload, dict):
         raise ValueError("Olive Young response was not a JSON object.")
+    status = payload.get("status")
+    if status is not None and status != "SUCCESS":
+        message = payload.get("message") if isinstance(payload.get("message"), str) else "unknown source failure"
+        raise ValueError(f"Olive Young returned {status}: {message}")
     data = payload.get("data")
     if not isinstance(data, dict):
         raise ValueError("Olive Young response did not contain a data object.")
@@ -114,7 +118,17 @@ class CurlCffiOliveYoungReviewsClient:
     def warmup(self, goods_number: str) -> None:
         product_url = f"{self.base_url}/store/goods/getGoodsDetail.do?goodsNo={goods_number}"
         for url in (f"{self.base_url}/", product_url):
-            response = self.session.get(url, timeout=self.timeout)
+            try:
+                response = self.session.get(url, timeout=self.timeout)
+            except Exception as exc:
+                raise OliveYoungSourceError(
+                    "Olive Young warmup request failed before a response was received.",
+                    code="request_failed",
+                    source_url=url,
+                    retryable=True,
+                    recovery_hint="Retry later, lower request volume, or verify the product URL opens in a browser.",
+                ) from exc
+
             if response.status_code >= 400:
                 raise OliveYoungSourceError(
                     f"Olive Young warmup request returned HTTP {response.status_code}.",
@@ -149,18 +163,27 @@ class CurlCffiOliveYoungReviewsClient:
             "cursorScore": cursor.score,
             "cursorCount": cursor.count,
         }
-        response = self.session.post(
-            self.api_url,
-            json=body,
-            headers={
-                "Accept": "application/json, text/plain, */*",
-                "Content-Type": "application/json",
-                "Origin": self.base_url,
-                "Referer": product_url,
-                "User-Agent": self.user_agent,
-            },
-            timeout=self.timeout,
-        )
+        try:
+            response = self.session.post(
+                self.api_url,
+                json=body,
+                headers={
+                    "Accept": "application/json, text/plain, */*",
+                    "Content-Type": "application/json",
+                    "Origin": self.base_url,
+                    "Referer": product_url,
+                    "User-Agent": self.user_agent,
+                },
+                timeout=self.timeout,
+            )
+        except Exception as exc:
+            raise OliveYoungSourceError(
+                "Olive Young review API request failed before a response was received.",
+                code="request_failed",
+                source_url=self.api_url,
+                retryable=True,
+                recovery_hint="Retry later, add --delay-ms, or lower request volume if the source is throttling.",
+            ) from exc
         content_type = _header(response.headers, "content-type")
         if "application/json" not in content_type.lower():
             raise OliveYoungSourceError(
@@ -200,7 +223,18 @@ class CurlCffiOliveYoungReviewsClient:
                 recovery_hint="Retry the request; if it repeats, inspect the source response shape.",
             ) from exc
 
-        return parse_page_data(payload)
+        try:
+            return parse_page_data(payload)
+        except ValueError as exc:
+            raise OliveYoungSourceError(
+                "Olive Young response JSON did not match the expected review page shape.",
+                code="unexpected_json_shape",
+                source_url=self.api_url,
+                status=response.status_code,
+                content_type=content_type,
+                retryable=True,
+                recovery_hint="Retry later, add --delay-ms, or inspect whether Olive Young changed or rejected the cursor API response.",
+            ) from exc
 
     def fetch_reviews(
         self,
