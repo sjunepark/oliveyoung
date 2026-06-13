@@ -6,12 +6,13 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import operations
+from .auth import AUTH_BROWSER_WORKFLOW_GUIDANCE, AUTH_SECRET_HANDLING_GUIDANCE
 from .contracts import COMMANDS, FETCH_REVIEWS_COMMAND, NORMALIZE_PRODUCT_COMMAND
 from .errors import ProductIdentifierError, RecoveryAction, ValidationError, command_recovery
 from .product import PRODUCT_URL_EXAMPLE
 from .reviews import reviews_to_csv
 
-ROOT_HELP = """Olive Young Reviews CLI
+ROOT_HELP = f"""Olive Young Reviews CLI
 
 Usage:
   oyreviews --help
@@ -35,6 +36,7 @@ Output:
 
 Cautions:
   The review endpoint is session-gated and may reject short sequential systematic requests. Public unauthenticated sessions may stop before the displayed total review count. Use authorized session material through --cookie, --cookie-file, --from-curl, or OLIVEYOUNG_COOKIE when exact authenticated coverage is required.
+  {AUTH_BROWSER_WORKFLOW_GUIDANCE}
 """
 
 NORMALIZE_HELP = f"""Normalize Olive Young product id
@@ -78,13 +80,17 @@ Options:
   --review-type <value>     Olive Young review filter (default ALL). expanded-public also uses observed source review-type variants.
   --delay-ms <n>            Optional delay between cursor pages (0..10000, default 0). Use this if the server rejects short sequential systematic requests.
   --cookie <cookie>         Raw Cookie header from an authorized logged-in Olive Young session. Overrides --cookie-file, --from-curl, and OLIVEYOUNG_COOKIE. Redacted from output.
-  --cookie-file <path>      Read a raw Cookie header from a local file managed by the user, agent, or CI secret store. Redacted from output.
-  --from-curl <path>        Read a copied authenticated cURL request and extract its Cookie header. Redacted from output.
+  --cookie-file <path>      Read a raw Cookie header from a local file managed by the user, agent, or CI secret store. Preferred for agent-managed secrets. Redacted from output.
+  --from-curl <path>        Read a copied authenticated cURL request and extract its Cookie header. Preferred when copied from browser DevTools/Network. Redacted from output.
   --include-raw             Include raw source review objects in the JSON result.
   --format <json|csv>       Write JSON or CSV when --out is provided (default json). CSV requires --out.
   --out <path>              Write result data to a file; stdout remains a JSON envelope.
   --pretty                  Pretty-print the JSON response envelope.
   -h, --help                Display this help.
+
+Auth workflow for agents:
+  Public sessions can stop at loginRequired. {AUTH_BROWSER_WORKFLOW_GUIDANCE} Pass the captured material with --cookie-file or --from-curl when possible.
+  {AUTH_SECRET_HANDLING_GUIDANCE} Run a small --count 1 check before large --until-source-stop exports; add --delay-ms if requests are rejected.
 
 Result:
   Returns normalized reviews, pagination state, source metadata, references, and warnings.

@@ -8,6 +8,17 @@ from typing import Any, Dict, Optional
 from .contracts import FETCH_REVIEWS_COMMAND
 from .errors import ValidationError, command_recovery, safe_actual
 
+AUTH_BROWSER_WORKFLOW_GUIDANCE = (
+    "Browser-capable agents should ask the user to log in to Olive Young in a trusted browser, "
+    "capture Cookie/cURL material only with explicit permission, and treat it as a secret."
+)
+AUTH_SECRET_HANDLING_GUIDANCE = "Do not ask for passwords, print cookies, commit cookies, or include cookies in transcripts/logs."
+AUTH_LOGIN_REQUIRED_RECOVERY_GUIDANCE = (
+    "For exact coverage, provide authorized session material non-interactively with --cookie, --cookie-file, "
+    "--from-curl, or OLIVEYOUNG_COOKIE. "
+    f"{AUTH_BROWSER_WORKFLOW_GUIDANCE}"
+)
+
 
 def read_auth_file(flag: str, value: str) -> str:
     path = Path(value).expanduser()

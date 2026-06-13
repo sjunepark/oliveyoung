@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional, Protocol, Set, Tuple
 
 from curl_cffi import requests
 
+from .auth import AUTH_LOGIN_REQUIRED_RECOVERY_GUIDANCE
 from .errors import OliveYoungSourceError
 from .product import product_reference
 from .reviews import RawReview, normalize_review
@@ -356,8 +357,7 @@ class CurlCffiOliveYoungReviewsClient:
             return "Olive Young marked this page as loginRequired even with the provided cookie; review coverage may be incomplete."
         return (
             "Olive Young marked this page as loginRequired; unauthenticated review coverage is incomplete. "
-            "For exact coverage, provide authorized session material non-interactively with --cookie, --cookie-file, "
-            "--from-curl, or OLIVEYOUNG_COOKIE."
+            f"{AUTH_LOGIN_REQUIRED_RECOVERY_GUIDANCE}"
         )
 
     def _fetch_cursor_chain(
@@ -665,7 +665,7 @@ class CurlCffiOliveYoungReviewsClient:
         if not complete:
             warnings.append(
                 "Expanded public coverage is best-effort and did not verify complete coverage. "
-                "For exact coverage, provide authorized session material with --cookie, --cookie-file, --from-curl, or OLIVEYOUNG_COOKIE."
+                f"{AUTH_LOGIN_REQUIRED_RECOVERY_GUIDANCE}"
             )
 
         result: Dict[str, Any] = {

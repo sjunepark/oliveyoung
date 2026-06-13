@@ -5,6 +5,7 @@ import sys
 from typing import Any, Dict, Iterable, List, Optional, TextIO
 
 from . import __version__, operations
+from .auth import AUTH_BROWSER_WORKFLOW_GUIDANCE
 from .contracts import (
     COUNT_MAX,
     COUNT_MIN,
@@ -82,7 +83,8 @@ def tool_definitions() -> List[Dict[str, Any]]:
                 "source references, coverage metadata, and warnings. Use count for a bounded primary-cursor fetch, "
                 "untilSourceStop to follow the current session until Olive Young stops it, or coverage=expanded-public "
                 "for best-effort public fan-out with explicit completeness reporting. Use authorized session material "
-                "when exact authenticated coverage is required."
+                "when exact authenticated coverage is required. "
+                f"{AUTH_BROWSER_WORKFLOW_GUIDANCE}"
             ),
             "inputSchema": {
                 "type": "object",
@@ -141,13 +143,14 @@ def tool_definitions() -> List[Dict[str, Any]]:
                         "description": "Include raw Olive Young source review objects alongside normalized rows.",
                     },
                     "authCookie": _json_schema_string(
-                        "Raw Cookie header from an authorized logged-in Olive Young session. Redacted from tool output."
+                        "Raw Cookie header from an authorized logged-in Olive Young session. "
+                        f"{AUTH_BROWSER_WORKFLOW_GUIDANCE} Redacted from tool output."
                     ),
                     "authCookieFile": _json_schema_string(
-                        "Path to a file containing a raw Cookie header. Redacted from tool output when resolved."
+                        "Path to a file containing a raw Cookie header. Preferred for agent-managed secrets; redacted from tool output when resolved."
                     ),
                     "authFromCurl": _json_schema_string(
-                        "Path to a copied authenticated cURL request; the tool extracts its Cookie header and redacts it from output."
+                        "Path to a copied authenticated cURL request, often copied from browser DevTools/Network; the tool extracts its Cookie header and redacts it from output."
                     ),
                 },
                 "additionalProperties": False,
