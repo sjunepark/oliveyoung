@@ -276,6 +276,38 @@ def test_expanded_public_coverage_uses_stats_options_dedupes_and_reports_complet
     assert result["metadata"]["coverage"] == "expanded-public"
 
 
+def test_expanded_public_high_count_product_options_get_variant_partitions():
+    client = CurlCffiOliveYoungReviewsClient(session=FakeSession())
+
+    partitions = client._expanded_public_partitions(
+        goods_number="A000000239676",
+        sort_type="DATETIME_DESC",
+        review_type="ALL",
+        option_counts={
+            "productItemReviewCountList": [
+                {"goodsNumber": "A000000239676", "itemNumber": "001", "reviewCount": 999}
+            ],
+            "relatedProductReviewCountList": [],
+        },
+    )
+
+    product_variants = [
+        (partition.sort_type, partition.review_type)
+        for partition in partitions
+        if partition.filters.get("itemNumberList") == ["001"]
+    ]
+    assert product_variants == [
+        ("DATETIME_DESC", "ALL"),
+        ("USEFUL_SCORE_DESC", "ALL"),
+        ("RATING_DESC", "ALL"),
+        ("RATING_ASC", "ALL"),
+        ("RECOMMENDED_DESC", "ALL"),
+        ("DATETIME_DESC", "PHOTO"),
+        ("DATETIME_DESC", "MONTHLY"),
+        ("DATETIME_DESC", "REPURCHASE"),
+    ]
+
+
 def test_wraps_warmup_request_failures_as_source_errors():
     client = CurlCffiOliveYoungReviewsClient(session=FailingWarmupSession())
 

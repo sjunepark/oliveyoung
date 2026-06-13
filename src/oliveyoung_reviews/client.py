@@ -464,6 +464,36 @@ class CurlCffiOliveYoungReviewsClient:
     def _partition_key(self, partition: ReviewPartition) -> Tuple[str, str, str]:
         return (partition.sort_type, partition.review_type, repr(sorted(partition.filters.items())))
 
+    def _append_option_partitions(
+        self,
+        partitions: List[ReviewPartition],
+        *,
+        label: str,
+        sort_type: str,
+        filters: Dict[str, Any],
+        expected_count: Optional[int],
+    ) -> None:
+        partitions.append(ReviewPartition(label, sort_type, "ALL", filters, expected_count))
+        if expected_count is not None and expected_count <= PUBLIC_CURSOR_GATE_SIZE:
+            return
+
+        for extra_sort in PUBLIC_COVERAGE_SORT_TYPES:
+            if extra_sort != sort_type:
+                partitions.append(
+                    ReviewPartition(f"{label} sorted {extra_sort}", extra_sort, "ALL", filters, expected_count)
+                )
+        for extra_review_type in PUBLIC_COVERAGE_REVIEW_TYPES:
+            if extra_review_type != "ALL":
+                partitions.append(
+                    ReviewPartition(
+                        f"{label} reviewType {extra_review_type}",
+                        sort_type,
+                        extra_review_type,
+                        filters,
+                        expected_count,
+                    )
+                )
+
     def _expanded_public_partitions(
         self,
         *,
@@ -479,14 +509,12 @@ class CurlCffiOliveYoungReviewsClient:
             for item in product_items:
                 if not isinstance(item, dict) or not isinstance(item.get("itemNumber"), str):
                     continue
-                partitions.append(
-                    ReviewPartition(
-                        f"product option {item['itemNumber']}",
-                        sort_type,
-                        "ALL",
-                        {"itemNumberList": [item["itemNumber"]]},
-                        _number_or_none(item.get("reviewCount")),
-                    )
+                self._append_option_partitions(
+                    partitions,
+                    label=f"product option {item['itemNumber']}",
+                    sort_type=sort_type,
+                    filters={"itemNumberList": [item["itemNumber"]]},
+                    expected_count=_number_or_none(item.get("reviewCount")),
                 )
 
         related_items = option_counts.get("relatedProductReviewCountList")
@@ -494,40 +522,15 @@ class CurlCffiOliveYoungReviewsClient:
             for item in related_items:
                 if not isinstance(item, dict) or not isinstance(item.get("goodsNumber"), str) or not isinstance(item.get("itemNumber"), str):
                     continue
-                filters = {"relateGoodsList": [{"goodsNumber": item["goodsNumber"], "itemNumber": item["itemNumber"]}]}
-                expected_count = _number_or_none(item.get("reviewCount"))
-                partitions.append(
-                    ReviewPartition(
-                        f"related option {item['goodsNumber']}:{item['itemNumber']}",
-                        sort_type,
-                        "ALL",
-                        filters,
-                        expected_count,
-                    )
+                self._append_option_partitions(
+                    partitions,
+                    label=f"related option {item['goodsNumber']}:{item['itemNumber']}",
+                    sort_type=sort_type,
+                    filters={
+                        "relateGoodsList": [{"goodsNumber": item["goodsNumber"], "itemNumber": item["itemNumber"]}]
+                    },
+                    expected_count=_number_or_none(item.get("reviewCount")),
                 )
-                if expected_count is None or expected_count > PUBLIC_CURSOR_GATE_SIZE:
-                    for extra_sort in PUBLIC_COVERAGE_SORT_TYPES:
-                        if extra_sort != sort_type:
-                            partitions.append(
-                                ReviewPartition(
-                                    f"related option {item['goodsNumber']}:{item['itemNumber']} sorted {extra_sort}",
-                                    extra_sort,
-                                    "ALL",
-                                    filters,
-                                    expected_count,
-                                )
-                            )
-                    for extra_review_type in PUBLIC_COVERAGE_REVIEW_TYPES:
-                        if extra_review_type != "ALL":
-                            partitions.append(
-                                ReviewPartition(
-                                    f"related option {item['goodsNumber']}:{item['itemNumber']} reviewType {extra_review_type}",
-                                    sort_type,
-                                    extra_review_type,
-                                    filters,
-                                    expected_count,
-                                )
-                            )
 
         for extra_sort in PUBLIC_COVERAGE_SORT_TYPES:
             if extra_sort != sort_type:

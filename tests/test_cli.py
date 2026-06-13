@@ -236,7 +236,7 @@ def test_expanded_public_coverage_passes_unbounded_count_and_reports_input(monke
     assert exit_code == 0
     parsed = json.loads(capsys.readouterr().out)
     assert parsed["input"]["coverage"] == "expanded-public"
-    assert parsed["input"]["untilSourceStop"] is True
+    assert "untilSourceStop" not in parsed["input"]
     assert "count" not in parsed["input"]
     assert parsed["result"]["coverage"]["mode"] == "expanded-public"
 
@@ -248,6 +248,21 @@ def test_rejects_expanded_public_coverage_with_count_before_network_request():
     parsed = json.loads(result.stdout)
     assert parsed["error"]["parameter"] == "coverage"
     assert "cannot be combined with --count" in parsed["error"]["message"]
+
+
+def test_unknown_fetch_flag_redacts_cookie_like_value_before_network_request():
+    cases = [
+        (["--cooke", "OYSESSIONID=leak; other=1"], "leak"),
+        (["--cookiee", "SID=parameter-leak; other=1"], "parameter-leak"),
+    ]
+    for args, leaked_text in cases:
+        result = run_cli(["fetch-reviews", "--goods-number", "A000000239676", *args])
+
+        assert result.returncode == 2
+        parsed = json.loads(result.stdout)
+        assert parsed["error"]["code"] == "unknown_parameter"
+        assert parsed["error"]["actual"] == "<redacted>"
+        assert leaked_text not in result.stdout
 
 
 def test_cookie_file_is_passed_to_client_and_redacted(tmp_path, monkeypatch, capsys):

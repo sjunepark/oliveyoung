@@ -177,6 +177,44 @@ def test_mcp_fetch_reviews_accepts_until_source_stop_limit_mode(monkeypatch):
     assert envelope["result"]["pagination"]["requestedCount"] is None
 
 
+def test_mcp_fetch_reviews_accepts_expanded_public_without_source_stop_input(monkeypatch):
+    monkeypatch.delenv("OLIVEYOUNG_COOKIE", raising=False)
+
+    def fake_fetch_reviews(operation_input):
+        assert operation_input["coverage"] == "expanded-public"
+        assert "untilSourceStop" not in operation_input
+        assert "count" not in operation_input
+        return {
+            "goodsNumber": operation_input["goodsNumber"],
+            "reviews": [],
+            "pagination": {"requestedCount": None, "returnedCount": 0},
+            "coverage": {"mode": "expanded-public"},
+            "metadata": {"pageSize": operation_input["pageSize"]},
+            "references": [],
+            "warnings": [],
+        }
+
+    monkeypatch.setattr(mcp_server, "fetch_reviews_operation", fake_fetch_reviews)
+
+    response = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 7,
+            "method": "tools/call",
+            "params": {
+                "name": "oliveyoung_fetch_reviews",
+                "arguments": {"goodsNumber": "A000000239676", "coverage": "expanded-public"},
+            },
+        }
+    )
+
+    envelope = call_result(response)["structuredContent"]
+    assert envelope["ok"] is True
+    assert envelope["input"]["coverage"] == "expanded-public"
+    assert "untilSourceStop" not in envelope["input"]
+    assert "count" not in envelope["input"]
+
+
 def test_mcp_rejects_source_stop_and_count_together_before_fetch(monkeypatch):
     monkeypatch.delenv("OLIVEYOUNG_COOKIE", raising=False)
 
@@ -230,6 +268,39 @@ def test_mcp_rejects_non_boolean_all_before_fetch(monkeypatch):
     assert envelope["error"]["code"] == "invalid_parameter"
     assert envelope["error"]["parameter"] == "all"
     assert envelope["error"]["actual"] == "true"
+
+
+def test_mcp_rejects_unknown_fetch_argument_with_redacted_cookie_like_actual(monkeypatch):
+    monkeypatch.delenv("OLIVEYOUNG_COOKIE", raising=False)
+
+    def fake_fetch_reviews(operation_input):  # pragma: no cover - validation fails first
+        raise AssertionError("fetch should not be called")
+
+    monkeypatch.setattr(mcp_server, "fetch_reviews_operation", fake_fetch_reviews)
+
+    cases = [
+        ({"authCooke": "OYSESSIONID=mcp-leak"}, "mcp-leak"),
+        ({"authCooke": "SID=parameter-leak"}, "parameter-leak"),
+    ]
+    for extra_arguments, leaked_text in cases:
+        response = mcp_server.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 9,
+                "method": "tools/call",
+                "params": {
+                    "name": "oliveyoung_fetch_reviews",
+                    "arguments": {"goodsNumber": "A000000239676", **extra_arguments},
+                },
+            }
+        )
+
+        result = call_result(response)
+        envelope = result["structuredContent"]
+        assert result["isError"] is True
+        assert envelope["error"]["code"] == "unknown_parameter"
+        assert envelope["error"]["actual"] == "<redacted>"
+        assert leaked_text not in result["content"][0]["text"]
 
 
 def test_mcp_rejects_invalid_fetch_option_primitive_types_before_fetch(monkeypatch):

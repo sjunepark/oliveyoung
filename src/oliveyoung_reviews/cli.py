@@ -473,9 +473,9 @@ def normalize_fetch_reviews_input(input_data: Dict[str, Any]) -> Dict[str, Any]:
         "includeRaw": input_data.get("includeRaw") is True,
         **({"authCookie": auth_cookie} if auth_cookie else {}),
     }
-    if coverage == "expanded-public" or until_source_stop:
+    if until_source_stop:
         result["untilSourceStop"] = True
-    else:
+    elif coverage != "expanded-public":
         result["count"] = input_data.get("count", 50)
     return result
 
@@ -494,7 +494,11 @@ def fetch_reviews_operation(operation_input: Dict[str, Any]) -> Dict[str, Any]:
     client = CurlCffiOliveYoungReviewsClient(auth_cookie=operation_input.get("authCookie"))
     return client.fetch_reviews(
         goods_number=operation_input["goodsNumber"],
-        count=None if operation_input.get("untilSourceStop") is True else operation_input["count"],
+        count=(
+            None
+            if operation_input.get("untilSourceStop") is True or operation_input["coverage"] == "expanded-public"
+            else operation_input["count"]
+        ),
         page_size=operation_input["pageSize"],
         sort_type=operation_input["sortType"],
         review_type=operation_input["reviewType"],

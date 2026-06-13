@@ -99,14 +99,46 @@ class OliveYoungSourceError(OliveYoungError):
         self.recovery_hint = recovery_hint
 
 
+SENSITIVE_ACTUAL_MARKERS = (
+    "cookie:",
+    "oysession",
+    "sessionid",
+    "authorization:",
+    "bearer ",
+    "token=",
+    "secret=",
+)
+SENSITIVE_PARAMETER_MARKERS = ("auth", "cookie", "session", "token", "secret")
+
+
+def _looks_like_secret(value: str) -> bool:
+    lowered = value.lower()
+    return any(marker in lowered for marker in SENSITIVE_ACTUAL_MARKERS)
+
+
+def _is_sensitive_parameter(parameter: Optional[str]) -> bool:
+    if parameter is None:
+        return False
+    lowered = parameter.lower()
+    return any(marker in lowered for marker in SENSITIVE_PARAMETER_MARKERS)
+
+
 def safe_actual(value: Any) -> Any:
     if isinstance(value, str):
+        if _looks_like_secret(value):
+            return "<redacted>"
         return value if len(value) <= 120 else value[:117] + "..."
     if isinstance(value, dict):
         return {"type": "object", "keys": list(value.keys())[:20]}
     if isinstance(value, (list, tuple)):
         return {"type": "array", "length": len(value)}
     return value
+
+
+def safe_actual_for_parameter(parameter: Optional[str], value: Any) -> Any:
+    if isinstance(value, str) and _is_sensitive_parameter(parameter):
+        return "<redacted>"
+    return safe_actual(value)
 
 
 def command_recovery(operation_name: str) -> RecoveryAction:
@@ -149,7 +181,7 @@ def serialize_error(error: BaseException) -> Dict[str, Any]:
         if error.expected is not None:
             data["expected"] = error.expected
         if error.actual is not None:
-            data["actual"] = safe_actual(error.actual)
+            data["actual"] = safe_actual_for_parameter(error.parameter, error.actual)
         if error.example_input is not None:
             data["exampleInput"] = error.example_input
         if error.recovery_hint is not None:
