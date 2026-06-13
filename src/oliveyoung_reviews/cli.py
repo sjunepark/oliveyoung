@@ -221,20 +221,58 @@ def parse_options(command: str, args: List[str]) -> Tuple[Dict[str, Any], Dict[s
 
 
 def _validate_range(operation: str, input_data: Dict[str, Any], name: str, minimum: int, maximum: int) -> None:
-    value = input_data.get(name)
-    if value is None:
+    if name not in input_data:
         return
-    if isinstance(value, int) and minimum <= value <= maximum:
+    value = input_data[name]
+    if not isinstance(value, bool) and isinstance(value, int) and minimum <= value <= maximum:
         return
     raise ValidationError(
         f"{name} must be an integer from {minimum} to {maximum}.",
         code="invalid_parameter",
         operation_name=operation,
         parameter=name,
-        reason="The value is outside the accepted integer range.",
+        reason="The value must be an integer within the accepted range.",
         expected=f"{minimum}..{maximum}",
         actual=safe_actual(value),
         recovery_hint=f"Run `oyreviews {operation} --help` and retry with a supported {name} value.",
+        recovery_action=command_recovery(operation),
+    )
+
+
+def _validate_bool(operation: str, input_data: Dict[str, Any], name: str) -> None:
+    if name not in input_data:
+        return
+    value = input_data[name]
+    if isinstance(value, bool):
+        return
+    raise ValidationError(
+        f"{name} must be a boolean.",
+        code="invalid_parameter",
+        operation_name=operation,
+        parameter=name,
+        reason="The value must be true or false and cannot be coerced safely.",
+        expected="Boolean true or false.",
+        actual=safe_actual(value),
+        recovery_hint=f"Use {name}: true or {name}: false, or remove {name} to use the default.",
+        recovery_action=command_recovery(operation),
+    )
+
+
+def _validate_string(operation: str, input_data: Dict[str, Any], name: str) -> None:
+    if name not in input_data:
+        return
+    value = input_data[name]
+    if isinstance(value, str):
+        return
+    raise ValidationError(
+        f"{name} must be a string.",
+        code="invalid_parameter",
+        operation_name=operation,
+        parameter=name,
+        reason="The value must be text and cannot be coerced safely.",
+        expected="String.",
+        actual=safe_actual(value),
+        recovery_hint=f"Use a string value for {name}, or remove {name} to use the default.",
         recovery_action=command_recovery(operation),
     )
 
@@ -252,6 +290,11 @@ def normalize_product_input(input_data: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def normalize_fetch_reviews_input(input_data: Dict[str, Any]) -> Dict[str, Any]:
+    _validate_bool("fetch-reviews", input_data, "all")
+    _validate_bool("fetch-reviews", input_data, "includeRaw")
+    _validate_string("fetch-reviews", input_data, "sortType")
+    _validate_string("fetch-reviews", input_data, "reviewType")
+    _validate_string("fetch-reviews", input_data, "authCookie")
     if input_data.get("all") is True and "count" in input_data:
         raise ValidationError(
             "Provide either --all or --count, not both.",

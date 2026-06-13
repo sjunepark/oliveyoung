@@ -78,7 +78,7 @@ uv run oyreviews-mcp
 Register it in an MCP client with command `uv` and args `run --directory /path/to/oliveyoung oyreviews-mcp` (or run the installed `oyreviews-mcp` executable directly). The server provides two read-only tools:
 
 - `oliveyoung_normalize_product` — validate `goodsNumber` or extract it from `productUrl` without network access.
-- `oliveyoung_fetch_reviews` — fetch normalized cursor-paginated review rows from Olive Young. It accepts optional `authCookie` for a user-provided legitimate logged-in session; the value is redacted from results.
+- `oliveyoung_fetch_reviews` — fetch normalized cursor-paginated review rows from Olive Young. It accepts `count` for bounded fetches, `all` for every review exposed to the current session, and optional `authCookie` for a user-provided legitimate logged-in session; the cookie value is redacted from results.
 
 MCP tool results mirror the CLI JSON envelope in `structuredContent` and as JSON text content. Validation failures are returned as tool errors with the same structured recovery fields used by the CLI.
 

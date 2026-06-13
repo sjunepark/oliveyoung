@@ -25,8 +25,10 @@ def test_mcp_lists_read_only_tools_with_strict_input_schemas():
     by_name = {tool["name"]: tool for tool in tools}
     assert set(by_name) == {"oliveyoung_normalize_product", "oliveyoung_fetch_reviews"}
     assert by_name["oliveyoung_normalize_product"]["inputSchema"]["additionalProperties"] is False
-    assert by_name["oliveyoung_fetch_reviews"]["inputSchema"]["properties"]["count"]["maximum"] == 1000
-    assert "authCookie" in by_name["oliveyoung_fetch_reviews"]["inputSchema"]["properties"]
+    fetch_properties = by_name["oliveyoung_fetch_reviews"]["inputSchema"]["properties"]
+    assert fetch_properties["count"]["maximum"] == 1000
+    assert fetch_properties["all"]["type"] == "boolean"
+    assert "authCookie" in fetch_properties
     assert by_name["oliveyoung_fetch_reviews"]["annotations"] == {
         "title": "Fetch Olive Young product reviews",
         "readOnlyHint": True,
@@ -123,6 +125,153 @@ def test_mcp_fetch_reviews_uses_core_operation_without_file_output(monkeypatch):
         "includeRaw": False,
     }
     assert envelope["metadata"] == {"source": "mcp"}
+
+
+def test_mcp_fetch_reviews_accepts_all_limit_mode(monkeypatch):
+    monkeypatch.delenv("OLIVEYOUNG_COOKIE", raising=False)
+
+    def fake_fetch_reviews(operation_input):
+        assert operation_input["all"] is True
+        assert "count" not in operation_input
+        return {
+            "goodsNumber": operation_input["goodsNumber"],
+            "reviews": [],
+            "pagination": {"requestedCount": None, "returnedCount": 0},
+            "metadata": {"pageSize": operation_input["pageSize"]},
+            "references": [],
+            "warnings": [],
+        }
+
+    monkeypatch.setattr(mcp_server, "fetch_reviews_operation", fake_fetch_reviews)
+
+    response = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 6,
+            "method": "tools/call",
+            "params": {
+                "name": "oliveyoung_fetch_reviews",
+                "arguments": {"goodsNumber": "A000000239676", "all": True},
+            },
+        }
+    )
+
+    envelope = call_result(response)["structuredContent"]
+    assert envelope["ok"] is True
+    assert envelope["input"] == {
+        "goodsNumber": "A000000239676",
+        "productSource": "goodsNumber",
+        "all": True,
+        "pageSize": 50,
+        "sortType": "DATETIME_DESC",
+        "reviewType": "ALL",
+        "delayMs": 0,
+        "includeRaw": False,
+    }
+    assert envelope["result"]["pagination"]["requestedCount"] is None
+
+
+def test_mcp_rejects_all_and_count_together_before_fetch(monkeypatch):
+    monkeypatch.delenv("OLIVEYOUNG_COOKIE", raising=False)
+
+    def fake_fetch_reviews(operation_input):  # pragma: no cover - validation fails first
+        raise AssertionError("fetch should not be called")
+
+    monkeypatch.setattr(mcp_server, "fetch_reviews_operation", fake_fetch_reviews)
+
+    response = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 7,
+            "method": "tools/call",
+            "params": {
+                "name": "oliveyoung_fetch_reviews",
+                "arguments": {"goodsNumber": "A000000239676", "all": True, "count": 1},
+            },
+        }
+    )
+
+    result = call_result(response)
+    envelope = result["structuredContent"]
+    assert result["isError"] is True
+    assert envelope["error"]["code"] == "invalid_request"
+    assert envelope["error"]["parameter"] == "all"
+
+
+def test_mcp_rejects_non_boolean_all_before_fetch(monkeypatch):
+    monkeypatch.delenv("OLIVEYOUNG_COOKIE", raising=False)
+
+    def fake_fetch_reviews(operation_input):  # pragma: no cover - validation fails first
+        raise AssertionError("fetch should not be called")
+
+    monkeypatch.setattr(mcp_server, "fetch_reviews_operation", fake_fetch_reviews)
+
+    response = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 8,
+            "method": "tools/call",
+            "params": {
+                "name": "oliveyoung_fetch_reviews",
+                "arguments": {"goodsNumber": "A000000239676", "all": "true"},
+            },
+        }
+    )
+
+    result = call_result(response)
+    envelope = result["structuredContent"]
+    assert result["isError"] is True
+    assert envelope["error"]["code"] == "invalid_parameter"
+    assert envelope["error"]["parameter"] == "all"
+    assert envelope["error"]["actual"] == "true"
+
+
+def test_mcp_rejects_invalid_fetch_option_primitive_types_before_fetch(monkeypatch):
+    monkeypatch.delenv("OLIVEYOUNG_COOKIE", raising=False)
+
+    def fake_fetch_reviews(operation_input):  # pragma: no cover - validation fails first
+        raise AssertionError("fetch should not be called")
+
+    monkeypatch.setattr(mcp_server, "fetch_reviews_operation", fake_fetch_reviews)
+
+    cases = [
+        ({"count": True}, "count", True),
+        ({"count": None}, "count", None),
+        ({"pageSize": True}, "pageSize", True),
+        ({"pageSize": None}, "pageSize", None),
+        ({"delayMs": False}, "delayMs", False),
+        ({"delayMs": None}, "delayMs", None),
+        ({"all": None}, "all", None),
+        ({"includeRaw": "true"}, "includeRaw", "true"),
+        ({"includeRaw": None}, "includeRaw", None),
+        ({"sortType": 123}, "sortType", 123),
+        ({"sortType": None}, "sortType", None),
+        ({"reviewType": False}, "reviewType", False),
+        ({"reviewType": None}, "reviewType", None),
+        ({"authCookie": None}, "authCookie", None),
+    ]
+    for extra_arguments, parameter, actual in cases:
+        response = mcp_server.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 9,
+                "method": "tools/call",
+                "params": {
+                    "name": "oliveyoung_fetch_reviews",
+                    "arguments": {"goodsNumber": "A000000239676", **extra_arguments},
+                },
+            }
+        )
+
+        result = call_result(response)
+        envelope = result["structuredContent"]
+        assert result["isError"] is True
+        assert envelope["error"]["code"] == "invalid_parameter"
+        assert envelope["error"]["parameter"] == parameter
+        if actual is None:
+            assert "actual" not in envelope["error"]
+        else:
+            assert envelope["error"]["actual"] == actual
 
 
 def test_mcp_stdio_writes_one_json_response_per_request():
