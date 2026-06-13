@@ -42,9 +42,9 @@ oyreviews --help
    ```sh
    uv run oyreviews normalize-product --product-url 'https://www.oliveyoung.co.kr/store/goods/getGoodsDetail.do?goodsNo=A000000239676' --pretty
    ```
-3. Choose the smallest review fetch mode that satisfies the task:
-   - Bounded sample: `uv run oyreviews fetch-reviews --goods-number A000000239676 --count 50 --pretty`
-   - Current-session cursor sweep: `uv run oyreviews fetch-reviews --goods-number A000000239676 --until-source-stop --page-size 50 --pretty`
+3. Choose the smallest review fetch mode that satisfies the task. For public unauthenticated use, prefer bounded recent fetches with `--count N`; with the default `DATETIME_DESC` sort this returns newest-first reviews and is the most reliable path observed so far:
+   - Bounded recent sample: `uv run oyreviews fetch-reviews --goods-number A000000239676 --count 50 --pretty`
+   - Current-session cursor sweep, not guaranteed all-review export without auth: `uv run oyreviews fetch-reviews --goods-number A000000239676 --until-source-stop --page-size 50 --pretty`
    - Best-effort public fan-out: `uv run oyreviews fetch-reviews --goods-number A000000239676 --coverage expanded-public --page-size 50 --pretty`
    - CSV export: `uv run oyreviews fetch-reviews --goods-number A000000239676 --count 200 --format csv --out reviews.csv`
 4. Treat `pageSize=50` as the known-good default. Add `--delay-ms 250` or another modest delay if Olive Young rejects short sequential requests.

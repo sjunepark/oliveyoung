@@ -35,7 +35,7 @@ Output:
   Use --pretty for indented JSON. Use --format csv with --out to write Excel-friendly UTF-8-BOM CSV.
 
 Cautions:
-  The review endpoint is session-gated and may reject short sequential systematic requests. Public unauthenticated sessions may stop before the displayed total review count. Use authorized session material through --cookie, --cookie-file, --from-curl, or OLIVEYOUNG_COOKIE when exact authenticated coverage is required.
+  Full all-review export is not guaranteed from public unauthenticated sessions: the review endpoint is session-gated and may stop before the displayed total review count. The most reliable public path is a bounded recent fetch, such as --count 50 or --count 500 with the default newest-first DATETIME_DESC sort and --page-size 50. Use authorized session material through --cookie, --cookie-file, --from-curl, or OLIVEYOUNG_COOKIE when exact authenticated coverage is required.
   {AUTH_BROWSER_WORKFLOW_GUIDANCE}
 """
 
@@ -59,7 +59,7 @@ Result:
 
 FETCH_HELP = f"""Fetch Olive Young product reviews
 
-Use curl-cffi Chrome impersonation, warm up an Olive Young session, call the mobile cursor review JSON API, deduplicate by reviewId, and return normalized review rows.
+Use curl-cffi Chrome impersonation, warm up an Olive Young session, call the mobile cursor review JSON API, deduplicate by reviewId, and return normalized review rows. For public unauthenticated use, bounded newest-first fetches with --count N are the recommended stable path; full all-review export is source-gated and not guaranteed without auth.
 
 Usage:
   oyreviews fetch-reviews --goods-number A000000239676 --count 50 [--page-size 50]
@@ -70,11 +70,11 @@ Usage:
 Options:
   --goods-number <id>       Olive Young goodsNo value, e.g. A000000239676.
   --product-url <url>       Strict Olive Young product detail URL on www.oliveyoung.co.kr or m.oliveyoung.co.kr containing goodsNo=... .
-  --count <n>               Maximum deduplicated reviews to return (1..1000, default 50 with --coverage cursor). Cannot be combined with --until-source-stop or --coverage expanded-public.
+  --count <n>               Maximum deduplicated recent reviews to return (1..1000, default 50 with --coverage cursor). With the default DATETIME_DESC sort this returns newest-first rows. Cannot be combined with --until-source-stop or --coverage expanded-public.
   --until-source-stop       Follow the primary cursor until Olive Young stops the current session. This is not guaranteed to match the displayed total without auth.
   --all                     Deprecated alias for --until-source-stop; kept for compatibility but intentionally not documented as exact all-review export.
   --coverage <mode>         cursor or expanded-public (default cursor). expanded-public fans out across public filters and reports completeness; it is best-effort, not authenticated exact coverage.
-  --page-size <n>           Cursor page size (1..100, default 50). 50 is empirically verified for public cursor fetches; larger values should be revalidated.
+  --page-size <n>           Cursor page size (1..100, default 50). 50 is empirically verified for public recent-N cursor fetches; larger values should be revalidated.
   --size <n>                Deprecated alias for --page-size.
   --sort-type <value>       Olive Young sort type (default DATETIME_DESC). expanded-public also uses observed source sort variants.
   --review-type <value>     Olive Young review filter (default ALL). expanded-public also uses observed source review-type variants.

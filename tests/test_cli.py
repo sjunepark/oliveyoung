@@ -104,6 +104,9 @@ def test_command_help_mentions_source_stop_coverage_auth_and_page_size_default()
     assert "Do not ask for passwords" in result.stdout
     assert "--cookie-file or --from-curl" in result.stdout
     assert "default 50" in result.stdout
+    assert "bounded newest-first fetches with --count N are the recommended stable path" in result.stdout
+    assert "full all-review export" in result.stdout
+    assert "Maximum deduplicated recent reviews" in result.stdout
     assert "Use this if the server rejects short sequential systematic requests" in result.stdout
 
 

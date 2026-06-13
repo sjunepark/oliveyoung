@@ -80,10 +80,11 @@ def tool_definitions() -> List[Dict[str, Any]]:
             "description": (
                 "Fetch cursor-paginated Olive Young product reviews with curl-cffi Chrome impersonation. "
                 "Provide exactly one of goodsNumber or productUrl. Returns normalized review rows, pagination state, "
-                "source references, coverage metadata, and warnings. Use count for a bounded primary-cursor fetch, "
-                "untilSourceStop to follow the current session until Olive Young stops it, or coverage=expanded-public "
-                "for best-effort public fan-out with explicit completeness reporting. Use authorized session material "
-                "when exact authenticated coverage is required. "
+                "source references, coverage metadata, and warnings. Use count for a bounded recent primary-cursor fetch, "
+                "which is the recommended stable public path with the default newest-first DATETIME_DESC sort. "
+                "Use untilSourceStop to follow the current session until Olive Young stops it, or coverage=expanded-public "
+                "for best-effort public fan-out with explicit completeness reporting. Full all-review export is not "
+                "guaranteed without auth; use authorized session material when exact authenticated coverage is required. "
                 f"{AUTH_BROWSER_WORKFLOW_GUIDANCE}"
             ),
             "inputSchema": {
@@ -94,7 +95,7 @@ def tool_definitions() -> List[Dict[str, Any]]:
                         "Olive Young product detail URL on www.oliveyoung.co.kr or m.oliveyoung.co.kr containing goodsNo=."
                     ),
                     "count": _json_schema_integer(
-                        "Maximum deduplicated reviews to return with coverage=cursor. Cannot be combined with untilSourceStop or coverage=expanded-public.",
+                        "Maximum deduplicated recent reviews to return with coverage=cursor. With the default DATETIME_DESC sort this returns newest-first rows. Cannot be combined with untilSourceStop or coverage=expanded-public.",
                         COUNT_MIN,
                         COUNT_MAX,
                         DEFAULT_FETCH_COUNT,
@@ -116,7 +117,7 @@ def tool_definitions() -> List[Dict[str, Any]]:
                         "description": "cursor uses the primary cursor API. expanded-public fans out across public filters and reports completeness; it is best-effort, not authenticated exact coverage.",
                     },
                     "pageSize": _json_schema_integer(
-                        "Cursor page size. 50 is empirically verified for 500-review fetches; larger values should be revalidated.",
+                        "Cursor page size. 50 is empirically verified for public recent-N cursor fetches; larger values should be revalidated.",
                         PAGE_SIZE_MIN,
                         PAGE_SIZE_MAX,
                         DEFAULT_PAGE_SIZE,

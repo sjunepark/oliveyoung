@@ -29,7 +29,7 @@ uv run oyreviews normalize-product --product-url 'https://www.oliveyoung.co.kr/s
 
 `--product-url` is intentionally strict: it accepts Olive Young hosts only. If you have only the id, use `--goods-number` instead.
 
-Fetch reviews as JSON on stdout:
+Fetch the most recent reviews as JSON on stdout. This bounded `--count N` mode, using the default newest-first `DATETIME_DESC` sort and page size 50, is the recommended stable public path:
 
 ```sh
 uv run oyreviews fetch-reviews --goods-number A000000239676 --count 50 --pretty
@@ -139,7 +139,8 @@ Elastic License 2.0. See [LICENSE.md](LICENSE.md).
 ## Source and risk notes
 
 - `curl-cffi` is used because plain Node/Bun `fetch` returned `403 text/html` from the live review cursor API in this environment, while `curl-cffi` with Chrome impersonation returned `200 application/json`.
-- Use `--until-source-stop` when you want every review exposed to the current session's primary cursor chain; it cannot be combined with `--count` because `--count` is an explicit maximum. `--all` is retained only as a deprecated alias.
+- For public unauthenticated usage, prefer bounded recent fetches with `--count N`; with the default `DATETIME_DESC` sort, this returns newest-first reviews and is the most reliable path observed so far.
+- Use `--until-source-stop` when you want every review exposed to the current session's primary cursor chain; it cannot be combined with `--count` because `--count` is an explicit maximum. This is not a guaranteed all-review export without auth. `--all` is retained only as a deprecated alias.
 - Page size is source-sensitive. Testing showed `--page-size 50` reached 500 reviews cleanly for `A000000239676`, `20` stopped at 200, and `100` returned no reviews in the smoke script.
 - For `A000000239676`, Olive Young reported 2,112 total reviews through its product stats/options APIs, while the unauthenticated cursor endpoint returned 10 pages of 50 and then `loginRequired`. The official review web component uses the same cursor endpoint and stops loading more once `loginRequired` is set, so this is a source session gate rather than a local pagination-loop bug. `--coverage expanded-public` can improve public coverage by combining observed public filters/options, but it reports completeness and does not guarantee exact all-review export.
 - `DATETIME_DESC` and `ALL` are the default primary-cursor settings. Expanded public coverage also uses observed public `sortType`/`reviewType` variants to improve deduplicated coverage.

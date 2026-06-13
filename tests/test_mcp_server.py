@@ -28,6 +28,10 @@ def test_mcp_lists_read_only_tools_with_strict_input_schemas():
     assert by_name["oliveyoung_normalize_product"]["inputSchema"]["additionalProperties"] is False
     fetch_properties = by_name["oliveyoung_fetch_reviews"]["inputSchema"]["properties"]
     assert fetch_properties["count"]["maximum"] == 1000
+    assert "recent reviews" in fetch_properties["count"]["description"]
+    assert "newest-first" in fetch_properties["count"]["description"]
+    assert "recommended stable public path" in by_name["oliveyoung_fetch_reviews"]["description"]
+    assert "Full all-review export is not" in by_name["oliveyoung_fetch_reviews"]["description"]
     assert fetch_properties["untilSourceStop"]["type"] == "boolean"
     assert fetch_properties["all"]["type"] == "boolean"
     assert fetch_properties["coverage"]["enum"] == ["cursor", "expanded-public"]
