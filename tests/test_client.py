@@ -111,6 +111,54 @@ class FailingWarmupSession:
         raise AssertionError("not reached")
 
 
+class ExpandedPublicSession:
+    def __init__(self):
+        self.headers = {}
+        self.gets = []
+        self.posts = []
+
+    def get(self, url, *, timeout):
+        self.gets.append(url)
+        if url.endswith("/stats"):
+            return FakeResponse({"data": {"reviewCount": 3}})
+        if url.endswith("/count"):
+            return FakeResponse(
+                {
+                    "data": {
+                        "productItemReviewCountList": [
+                            {"goodsNumber": "A000000239676", "itemNumber": "001", "reviewCount": 2}
+                        ],
+                        "relatedProductReviewCountList": [],
+                    }
+                }
+            )
+        return FakeResponse(headers={"content-type": "text/html;charset=UTF-8"}, text="ok")
+
+    def post(self, url, *, json, headers, timeout):
+        self.posts.append(json)
+        if json.get("itemNumberList") == ["001"]:
+            rows = [{"reviewId": 1, "content": "first"}, {"reviewId": 2, "content": "second"}]
+            login_required = False
+        elif json.get("reviewType") == "PHOTO":
+            rows = [{"reviewId": 3, "content": "photo", "hasPhoto": True}]
+            login_required = False
+        else:
+            rows = [{"reviewId": 1, "content": "first"}]
+            login_required = json.get("sortType") == "DATETIME_DESC"
+        return FakeResponse(
+            {
+                "data": {
+                    "goodsReviewList": rows,
+                    "hasNext": False,
+                    "nextCursorId": None,
+                    "nextCursorScore": None,
+                    "nextCursorCount": None,
+                    "loginRequired": login_required,
+                }
+            }
+        )
+
+
 class SourceFailurePayloadSession:
     def __init__(self):
         self.headers = {}
@@ -198,9 +246,34 @@ def test_fetch_all_uses_cursors_until_source_has_no_next_page():
         "nextCursorScore": None,
         "nextCursorCount": None,
         "duplicateCount": 0,
+        "loginRequired": False,
     }
     assert session.posts[1]["cursorId"] == 1
     assert session.posts[1]["cursorCount"] == 1
+
+
+def test_expanded_public_coverage_uses_stats_options_dedupes_and_reports_completeness():
+    session = ExpandedPublicSession()
+    client = CurlCffiOliveYoungReviewsClient(session=session)
+
+    result = client.fetch_reviews(goods_number="A000000239676", count=None, coverage="expanded-public")
+
+    assert [review["reviewId"] for review in result["reviews"]] == [1, 2, 3]
+    assert result["coverage"] == {
+        "mode": "expanded-public",
+        "reportedTotal": 3,
+        "returnedCount": 3,
+        "complete": True,
+        "coveragePercent": 100.0,
+        "missingCount": 0,
+        "missingReason": None,
+        "partitionCount": len(result["coveragePartitions"]),
+        "loginRequired": True,
+    }
+    assert any(post.get("itemNumberList") == ["001"] for post in session.posts)
+    assert any(post.get("reviewType") == "PHOTO" for post in session.posts)
+    assert result["pagination"]["duplicateCount"] >= 1
+    assert result["metadata"]["coverage"] == "expanded-public"
 
 
 def test_wraps_warmup_request_failures_as_source_errors():

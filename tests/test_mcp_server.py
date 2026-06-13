@@ -27,8 +27,12 @@ def test_mcp_lists_read_only_tools_with_strict_input_schemas():
     assert by_name["oliveyoung_normalize_product"]["inputSchema"]["additionalProperties"] is False
     fetch_properties = by_name["oliveyoung_fetch_reviews"]["inputSchema"]["properties"]
     assert fetch_properties["count"]["maximum"] == 1000
+    assert fetch_properties["untilSourceStop"]["type"] == "boolean"
     assert fetch_properties["all"]["type"] == "boolean"
+    assert fetch_properties["coverage"]["enum"] == ["cursor", "expanded-public"]
     assert "authCookie" in fetch_properties
+    assert "authCookieFile" in fetch_properties
+    assert "authFromCurl" in fetch_properties
     assert by_name["oliveyoung_fetch_reviews"]["annotations"] == {
         "title": "Fetch Olive Young product reviews",
         "readOnlyHint": True,
@@ -118,6 +122,7 @@ def test_mcp_fetch_reviews_uses_core_operation_without_file_output(monkeypatch):
         "goodsNumber": "A000000239676",
         "productSource": "goodsNumber",
         "count": 1,
+        "coverage": "cursor",
         "pageSize": 50,
         "sortType": "DATETIME_DESC",
         "reviewType": "ALL",
@@ -127,11 +132,11 @@ def test_mcp_fetch_reviews_uses_core_operation_without_file_output(monkeypatch):
     assert envelope["metadata"] == {"source": "mcp"}
 
 
-def test_mcp_fetch_reviews_accepts_all_limit_mode(monkeypatch):
+def test_mcp_fetch_reviews_accepts_until_source_stop_limit_mode(monkeypatch):
     monkeypatch.delenv("OLIVEYOUNG_COOKIE", raising=False)
 
     def fake_fetch_reviews(operation_input):
-        assert operation_input["all"] is True
+        assert operation_input["untilSourceStop"] is True
         assert "count" not in operation_input
         return {
             "goodsNumber": operation_input["goodsNumber"],
@@ -151,7 +156,7 @@ def test_mcp_fetch_reviews_accepts_all_limit_mode(monkeypatch):
             "method": "tools/call",
             "params": {
                 "name": "oliveyoung_fetch_reviews",
-                "arguments": {"goodsNumber": "A000000239676", "all": True},
+                "arguments": {"goodsNumber": "A000000239676", "untilSourceStop": True},
             },
         }
     )
@@ -161,7 +166,8 @@ def test_mcp_fetch_reviews_accepts_all_limit_mode(monkeypatch):
     assert envelope["input"] == {
         "goodsNumber": "A000000239676",
         "productSource": "goodsNumber",
-        "all": True,
+        "coverage": "cursor",
+        "untilSourceStop": True,
         "pageSize": 50,
         "sortType": "DATETIME_DESC",
         "reviewType": "ALL",
@@ -171,7 +177,7 @@ def test_mcp_fetch_reviews_accepts_all_limit_mode(monkeypatch):
     assert envelope["result"]["pagination"]["requestedCount"] is None
 
 
-def test_mcp_rejects_all_and_count_together_before_fetch(monkeypatch):
+def test_mcp_rejects_source_stop_and_count_together_before_fetch(monkeypatch):
     monkeypatch.delenv("OLIVEYOUNG_COOKIE", raising=False)
 
     def fake_fetch_reviews(operation_input):  # pragma: no cover - validation fails first
@@ -186,7 +192,7 @@ def test_mcp_rejects_all_and_count_together_before_fetch(monkeypatch):
             "method": "tools/call",
             "params": {
                 "name": "oliveyoung_fetch_reviews",
-                "arguments": {"goodsNumber": "A000000239676", "all": True, "count": 1},
+                "arguments": {"goodsNumber": "A000000239676", "untilSourceStop": True, "count": 1},
             },
         }
     )
@@ -195,7 +201,7 @@ def test_mcp_rejects_all_and_count_together_before_fetch(monkeypatch):
     envelope = result["structuredContent"]
     assert result["isError"] is True
     assert envelope["error"]["code"] == "invalid_request"
-    assert envelope["error"]["parameter"] == "all"
+    assert envelope["error"]["parameter"] == "untilSourceStop"
 
 
 def test_mcp_rejects_non_boolean_all_before_fetch(monkeypatch):

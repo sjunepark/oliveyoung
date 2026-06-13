@@ -85,27 +85,32 @@ def test_csv_requires_out_before_network_request():
     assert parsed["error"]["parameter"] == "out"
 
 
-def test_command_help_mentions_optional_delay_all_cookie_and_page_size_default():
+def test_command_help_mentions_source_stop_coverage_auth_and_page_size_default():
     result = run_cli(["fetch-reviews", "--help"])
 
     assert result.returncode == 0
-    assert "oyreviews fetch-reviews --goods-number A000000239676 --all [--page-size 50] [--cookie '<Cookie header>']" in result.stdout
+    assert "oyreviews fetch-reviews --goods-number A000000239676 --until-source-stop" in result.stdout
+    assert "oyreviews fetch-reviews --goods-number A000000239676 --coverage expanded-public" in result.stdout
     assert "--page-size <n>" in result.stdout
     assert "--all" in result.stdout
+    assert "Deprecated alias" in result.stdout
+    assert "--coverage <mode>" in result.stdout
     assert "--cookie <cookie>" in result.stdout
+    assert "--cookie-file <path>" in result.stdout
+    assert "--from-curl <path>" in result.stdout
     assert "default 50" in result.stdout
     assert "Use this if the server rejects short sequential systematic requests" in result.stdout
 
 
-def test_rejects_all_and_count_together_before_network_request():
-    result = run_cli(["fetch-reviews", "--goods-number", "A000000239676", "--all", "--count", "10"])
+def test_rejects_source_stop_and_count_together_before_network_request():
+    result = run_cli(["fetch-reviews", "--goods-number", "A000000239676", "--until-source-stop", "--count", "10"])
 
     assert result.returncode == 2
     assert result.stderr == ""
     parsed = json.loads(result.stdout)
     assert parsed["error"]["code"] == "invalid_request"
-    assert parsed["error"]["parameter"] == "all"
-    assert "either --all or --count" in parsed["error"]["message"]
+    assert parsed["error"]["parameter"] == "untilSourceStop"
+    assert "either --until-source-stop or --count" in parsed["error"]["message"]
 
 
 def test_rejects_empty_cookie_before_network_request(monkeypatch, capsys):
@@ -150,6 +155,7 @@ def test_fetch_success_envelope_reports_effective_defaults(monkeypatch, capsys):
         "goodsNumber": "A000000239676",
         "productSource": "goodsNumber",
         "count": 1,
+        "coverage": "cursor",
         "pageSize": 50,
         "sortType": "DATETIME_DESC",
         "reviewType": "ALL",
@@ -158,7 +164,7 @@ def test_fetch_success_envelope_reports_effective_defaults(monkeypatch, capsys):
     }
 
 
-def test_fetch_all_passes_unbounded_count_to_client(monkeypatch, capsys):
+def test_until_source_stop_passes_unbounded_count_to_client(monkeypatch, capsys):
     monkeypatch.delenv("OLIVEYOUNG_COOKIE", raising=False)
 
     class FakeClient:
@@ -177,14 +183,15 @@ def test_fetch_all_passes_unbounded_count_to_client(monkeypatch, capsys):
 
     monkeypatch.setattr(cli_module, "CurlCffiOliveYoungReviewsClient", FakeClient)
 
-    exit_code = cli_module.run(["fetch-reviews", "--goods-number", "A000000239676", "--all"])
+    exit_code = cli_module.run(["fetch-reviews", "--goods-number", "A000000239676", "--until-source-stop"])
 
     assert exit_code == 0
     parsed = json.loads(capsys.readouterr().out)
     assert parsed["input"] == {
         "goodsNumber": "A000000239676",
         "productSource": "goodsNumber",
-        "all": True,
+        "coverage": "cursor",
+        "untilSourceStop": True,
         "pageSize": 50,
         "sortType": "DATETIME_DESC",
         "reviewType": "ALL",
@@ -192,6 +199,131 @@ def test_fetch_all_passes_unbounded_count_to_client(monkeypatch, capsys):
         "includeRaw": False,
     }
     assert parsed["result"]["pagination"]["requestedCount"] is None
+
+
+def test_expanded_public_coverage_passes_unbounded_count_and_reports_input(monkeypatch, capsys):
+    monkeypatch.delenv("OLIVEYOUNG_COOKIE", raising=False)
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            assert kwargs == {"auth_cookie": None}
+
+        def fetch_reviews(self, **kwargs):
+            assert kwargs["count"] is None
+            assert kwargs["coverage"] == "expanded-public"
+            return {
+                "goodsNumber": kwargs["goods_number"],
+                "reviews": [],
+                "pagination": {"requestedCount": kwargs["count"], "returnedCount": 0},
+                "coverage": {
+                    "mode": "expanded-public",
+                    "reportedTotal": 10,
+                    "returnedCount": 0,
+                    "complete": False,
+                    "coveragePercent": 0.0,
+                    "missingCount": 10,
+                    "missingReason": "test",
+                },
+                "metadata": {"pageSize": kwargs["page_size"]},
+                "references": [],
+                "warnings": [],
+            }
+
+    monkeypatch.setattr(cli_module, "CurlCffiOliveYoungReviewsClient", FakeClient)
+
+    exit_code = cli_module.run(["fetch-reviews", "--goods-number", "A000000239676", "--coverage", "expanded-public"])
+
+    assert exit_code == 0
+    parsed = json.loads(capsys.readouterr().out)
+    assert parsed["input"]["coverage"] == "expanded-public"
+    assert parsed["input"]["untilSourceStop"] is True
+    assert "count" not in parsed["input"]
+    assert parsed["result"]["coverage"]["mode"] == "expanded-public"
+
+
+def test_rejects_expanded_public_coverage_with_count_before_network_request():
+    result = run_cli(["fetch-reviews", "--goods-number", "A000000239676", "--coverage", "expanded-public", "--count", "10"])
+
+    assert result.returncode == 2
+    parsed = json.loads(result.stdout)
+    assert parsed["error"]["parameter"] == "coverage"
+    assert "cannot be combined with --count" in parsed["error"]["message"]
+
+
+def test_cookie_file_is_passed_to_client_and_redacted(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("OLIVEYOUNG_COOKIE", raising=False)
+    cookie_file = tmp_path / "cookies.txt"
+    cookie_file.write_text("OYSESSIONID=file-secret\n", encoding="utf-8")
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            assert kwargs == {"auth_cookie": "OYSESSIONID=file-secret"}
+
+        def fetch_reviews(self, **kwargs):
+            return {
+                "goodsNumber": kwargs["goods_number"],
+                "reviews": [],
+                "pagination": {"requestedCount": kwargs["count"], "returnedCount": 0},
+                "metadata": {"authCookieProvided": True},
+                "references": [],
+                "warnings": [],
+            }
+
+    monkeypatch.setattr(cli_module, "CurlCffiOliveYoungReviewsClient", FakeClient)
+
+    exit_code = cli_module.run([
+        "fetch-reviews",
+        "--goods-number",
+        "A000000239676",
+        "--count",
+        "1",
+        "--cookie-file",
+        str(cookie_file),
+    ])
+
+    assert exit_code == 0
+    output = capsys.readouterr().out
+    parsed = json.loads(output)
+    assert parsed["input"]["authCookie"] == "<redacted>"
+    assert "file-secret" not in output
+
+
+def test_from_curl_extracts_cookie_and_redacts(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("OLIVEYOUNG_COOKIE", raising=False)
+    curl_file = tmp_path / "request.curl"
+    curl_file.write_text("curl 'https://m.oliveyoung.co.kr/review/api/v2/reviews/cursor' -H 'Cookie: OYSESSIONID=curl-secret; other=1'", encoding="utf-8")
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            assert kwargs == {"auth_cookie": "OYSESSIONID=curl-secret; other=1"}
+
+        def fetch_reviews(self, **kwargs):
+            return {
+                "goodsNumber": kwargs["goods_number"],
+                "reviews": [],
+                "pagination": {"requestedCount": kwargs["count"], "returnedCount": 0},
+                "metadata": {"authCookieProvided": True},
+                "references": [],
+                "warnings": [],
+            }
+
+    monkeypatch.setattr(cli_module, "CurlCffiOliveYoungReviewsClient", FakeClient)
+
+    exit_code = cli_module.run([
+        "fetch-reviews",
+        "--goods-number",
+        "A000000239676",
+        "--count",
+        "1",
+        "--from-curl",
+        str(curl_file),
+    ])
+
+    assert exit_code == 0
+    output = capsys.readouterr().out
+    parsed = json.loads(output)
+    assert parsed["input"]["authCookie"] == "<redacted>"
+    assert "curl-secret" not in output
 
 
 def test_cookie_is_passed_to_client_and_redacted_from_success_input(monkeypatch, capsys):

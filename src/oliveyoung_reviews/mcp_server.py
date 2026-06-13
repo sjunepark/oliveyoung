@@ -31,12 +31,16 @@ FETCH_ALLOWED_ARGUMENTS = {
     "productUrl",
     "count",
     "all",
+    "untilSourceStop",
+    "coverage",
     "pageSize",
     "sortType",
     "reviewType",
     "delayMs",
     "includeRaw",
     "authCookie",
+    "authCookieFile",
+    "authFromCurl",
 }
 
 
@@ -81,8 +85,10 @@ def tool_definitions() -> List[Dict[str, Any]]:
             "description": (
                 "Fetch cursor-paginated Olive Young product reviews with curl-cffi Chrome impersonation. "
                 "Provide exactly one of goodsNumber or productUrl. Returns normalized review rows, pagination state, "
-                "source references, and warnings. Use count for a bounded fetch or all to follow cursors until the source stops. "
-                "Use delayMs and modest count values if Olive Young rejects rapid requests."
+                "source references, coverage metadata, and warnings. Use count for a bounded primary-cursor fetch, "
+                "untilSourceStop to follow the current session until Olive Young stops it, or coverage=expanded-public "
+                "for best-effort public fan-out with explicit completeness reporting. Use authorized session material "
+                "when exact authenticated coverage is required."
             ),
             "inputSchema": {
                 "type": "object",
@@ -91,11 +97,22 @@ def tool_definitions() -> List[Dict[str, Any]]:
                     "productUrl": _json_schema_string(
                         "Olive Young product detail URL on www.oliveyoung.co.kr or m.oliveyoung.co.kr containing goodsNo=."
                     ),
-                    "count": _json_schema_integer("Maximum deduplicated reviews to return. Cannot be combined with all.", 1, 1000, 50),
+                    "count": _json_schema_integer("Maximum deduplicated reviews to return with coverage=cursor. Cannot be combined with untilSourceStop or coverage=expanded-public.", 1, 1000, 50),
+                    "untilSourceStop": {
+                        "type": "boolean",
+                        "default": False,
+                        "description": "Follow the primary cursor until Olive Young stops the current session. This is not guaranteed to match the displayed total without auth.",
+                    },
                     "all": {
                         "type": "boolean",
                         "default": False,
-                        "description": "Fetch every review exposed to the current session by following cursors until the source stops. Cannot be combined with count.",
+                        "description": "Deprecated alias for untilSourceStop. Prefer untilSourceStop so agents do not confuse this with guaranteed all-review export.",
+                    },
+                    "coverage": {
+                        "type": "string",
+                        "enum": ["cursor", "expanded-public"],
+                        "default": "cursor",
+                        "description": "cursor uses the primary cursor API. expanded-public fans out across public filters and reports completeness; it is best-effort, not authenticated exact coverage.",
                     },
                     "pageSize": _json_schema_integer(
                         "Cursor page size. 50 is empirically verified for 500-review fetches; larger values should be revalidated.",
@@ -106,12 +123,12 @@ def tool_definitions() -> List[Dict[str, Any]]:
                     "sortType": {
                         "type": "string",
                         "default": "DATETIME_DESC",
-                        "description": "Olive Young sort type. DATETIME_DESC is verified; other source values are passed through unverified.",
+                        "description": "Olive Young sort type. DATETIME_DESC is the default primary-cursor setting; expanded-public also uses observed source sort variants.",
                     },
                     "reviewType": {
                         "type": "string",
                         "default": "ALL",
-                        "description": "Olive Young review filter. ALL is verified; other source values are passed through unverified.",
+                        "description": "Olive Young review filter. ALL is the default primary-cursor setting; expanded-public also uses observed source review-type variants.",
                     },
                     "delayMs": _json_schema_integer(
                         "Optional delay between cursor pages. Use this if the source rejects short sequential requests.",
@@ -125,7 +142,13 @@ def tool_definitions() -> List[Dict[str, Any]]:
                         "description": "Include raw Olive Young source review objects alongside normalized rows.",
                     },
                     "authCookie": _json_schema_string(
-                        "Raw Cookie header from a legitimate logged-in Olive Young browser session. Redacted from tool output."
+                        "Raw Cookie header from an authorized logged-in Olive Young session. Redacted from tool output."
+                    ),
+                    "authCookieFile": _json_schema_string(
+                        "Path to a file containing a raw Cookie header. Redacted from tool output when resolved."
+                    ),
+                    "authFromCurl": _json_schema_string(
+                        "Path to a copied authenticated cURL request; the tool extracts its Cookie header and redacts it from output."
                     ),
                 },
                 "additionalProperties": False,
