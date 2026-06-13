@@ -112,15 +112,16 @@ class FailingWarmupSession:
 
 
 class ExpandedPublicSession:
-    def __init__(self):
+    def __init__(self, *, reported_count=3):
         self.headers = {}
         self.gets = []
         self.posts = []
+        self.reported_count = reported_count
 
     def get(self, url, *, timeout):
         self.gets.append(url)
         if url.endswith("/stats"):
-            return FakeResponse({"data": {"reviewCount": 3}})
+            return FakeResponse({"data": {"reviewCount": self.reported_count}})
         if url.endswith("/count"):
             return FakeResponse(
                 {
@@ -273,7 +274,23 @@ def test_expanded_public_coverage_uses_stats_options_dedupes_and_reports_complet
     assert any(post.get("itemNumberList") == ["001"] for post in session.posts)
     assert any(post.get("reviewType") == "PHOTO" for post in session.posts)
     assert result["pagination"]["duplicateCount"] >= 1
+    assert result["pagination"]["hasNext"] is False
     assert result["metadata"]["coverage"] == "expanded-public"
+
+
+def test_expanded_public_incomplete_coverage_does_not_claim_cursor_continuation():
+    session = ExpandedPublicSession(reported_count=4)
+    client = CurlCffiOliveYoungReviewsClient(session=session)
+
+    result = client.fetch_reviews(goods_number="A000000239676", count=None, coverage="expanded-public")
+
+    assert result["coverage"]["complete"] is False
+    assert result["coverage"]["missingCount"] == 1
+    assert result["coverage"]["missingReason"] == "Unauthenticated source gate; provide authorized session material for exact coverage."
+    assert result["pagination"]["hasNext"] is False
+    assert result["pagination"]["nextCursorId"] is None
+    assert result["pagination"]["nextCursorScore"] is None
+    assert result["pagination"]["nextCursorCount"] is None
 
 
 def test_expanded_public_high_count_product_options_get_variant_partitions():

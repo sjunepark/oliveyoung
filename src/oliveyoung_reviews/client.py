@@ -675,7 +675,7 @@ class CurlCffiOliveYoungReviewsClient:
                 "requestedCount": None,
                 "returnedCount": returned_count,
                 "pageCount": page_count,
-                "hasNext": not complete,
+                "hasNext": False,
                 "nextCursorId": None,
                 "nextCursorScore": None,
                 "nextCursorCount": None,
