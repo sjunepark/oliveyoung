@@ -132,6 +132,10 @@ Run opt-in live tests that make actual Olive Young requests:
 LIVE_OLIVEYOUNG_TESTS=1 uv run pytest
 ```
 
+## License
+
+Elastic License 2.0. See [LICENSE.md](LICENSE.md).
+
 ## Source and risk notes
 
 - `curl-cffi` is used because plain Node/Bun `fetch` returned `403 text/html` from the live review cursor API in this environment, while `curl-cffi` with Chrome impersonation returned `200 application/json`.

@@ -4,7 +4,8 @@ version = "0.1.0"
 description = "CLI for fetching Olive Young product reviews with curl-cffi browser impersonation."
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "UNLICENSED" }
+license = "Elastic-2.0"
+license-files = ["LICENSE.md"]
 dependencies = [
   "curl-cffi>=0.13.0",
 ]

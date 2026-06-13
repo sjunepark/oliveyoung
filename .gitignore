@@ -10,6 +10,12 @@ __pycache__/
 .DS_Store
 *.log
 *.csv
+*.cookie
+*.cookies
+*.curl
+!*.curl.example
+cookies.txt
+request.curl
 .env
 .env.*
 !.env.example
