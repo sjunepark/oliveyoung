@@ -53,6 +53,21 @@ Use an optional delay if Olive Young rejects short sequential systematic request
 uv run oyreviews fetch-reviews --goods-number A000000239676 --count 500 --delay-ms 250 --pretty
 ```
 
+## MCP server
+
+The package also exposes a stdio MCP server for agent hosts:
+
+```sh
+uv run oyreviews-mcp
+```
+
+Register it in an MCP client with command `uv` and args `run --directory /path/to/oliveyoung oyreviews-mcp` (or run the installed `oyreviews-mcp` executable directly). The server provides two read-only tools:
+
+- `oliveyoung_normalize_product` — validate `goodsNumber` or extract it from `productUrl` without network access.
+- `oliveyoung_fetch_reviews` — fetch normalized cursor-paginated review rows from Olive Young.
+
+MCP tool results mirror the CLI JSON envelope in `structuredContent` and as JSON text content. Validation failures are returned as tool errors with the same structured recovery fields used by the CLI.
+
 ## Output contract
 
 Commands print exactly one structured JSON object to stdout on success and failure. Help text is the only non-JSON stdout mode. Stderr is reserved for diagnostics and should not be needed for normal machine parsing.

@@ -25,6 +25,9 @@ Commands:
   normalize-product   Validate a goods number or extract it from a strict Olive Young product URL without network access.
   fetch-reviews       Use curl-cffi Chrome impersonation, warm up an Olive Young session, and fetch cursor-paginated reviews.
 
+MCP:
+  oyreviews-mcp       Start the stdio MCP server for agent hosts.
+
 Output:
   Commands print exactly one JSON response object to stdout on success and failure.
   Use --pretty for indented JSON. Use --format csv with --out to write Excel-friendly UTF-8-BOM CSV.
