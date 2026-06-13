@@ -360,6 +360,44 @@ class CurlCffiOliveYoungReviewsClient:
             f"{AUTH_LOGIN_REQUIRED_RECOVERY_GUIDANCE}"
         )
 
+    def _cursor_coverage_metadata(
+        self,
+        *,
+        goods_number: str,
+        returned_count: int,
+        login_required: bool,
+        warnings: List[str],
+    ) -> Dict[str, Any]:
+        reported_total: Optional[int] = None
+        try:
+            reported_total = self.fetch_reported_review_total(goods_number)
+        except OliveYoungSourceError as error:
+            warnings.append(f"Could not fetch Olive Young reported review total for coverage metadata: {error}")
+
+        missing_count = max(reported_total - returned_count, 0) if reported_total is not None else None
+        complete = reported_total is not None and returned_count >= reported_total
+        missing_reason = None
+        if not complete:
+            if login_required and self.auth_cookie:
+                missing_reason = "Authenticated source still reported loginRequired."
+            elif login_required:
+                missing_reason = "Unauthenticated source gate; loginRequired stopped the cursor before the reported total."
+            elif reported_total is None:
+                missing_reason = "Reported review total was unavailable, so completeness cannot be verified."
+            else:
+                missing_reason = "Primary cursor stopped before matching the reported review total."
+
+        return {
+            "mode": "cursor",
+            "reportedTotal": reported_total,
+            "returnedCount": returned_count,
+            "complete": complete,
+            "coveragePercent": _round_percent(returned_count, reported_total),
+            "missingCount": missing_count,
+            "missingReason": missing_reason,
+            "loginRequired": login_required,
+        }
+
     def _fetch_cursor_chain(
         self,
         *,
@@ -733,7 +771,7 @@ class CurlCffiOliveYoungReviewsClient:
                 delay_ms=delay_ms,
                 include_raw=include_raw,
             )
-        return self._fetch_cursor_chain(
+        result = self._fetch_cursor_chain(
             goods_number=goods_number,
             count=count,
             page_size=page_size,
@@ -742,3 +780,11 @@ class CurlCffiOliveYoungReviewsClient:
             delay_ms=delay_ms,
             include_raw=include_raw,
         )
+        if count is None:
+            result["coverage"] = self._cursor_coverage_metadata(
+                goods_number=goods_number,
+                returned_count=len(result.get("reviews", [])),
+                login_required=result.get("pagination", {}).get("loginRequired") is True,
+                warnings=result["warnings"],
+            )
+        return result

@@ -100,6 +100,41 @@ class AllPagesSession:
         )
 
 
+class CursorCoverageSession(AllPagesSession):
+    def get(self, url, *, timeout):
+        if url.endswith("/stats"):
+            return FakeResponse({"data": {"reviewCount": 3}})
+        return FakeResponse(headers={"content-type": "text/html;charset=UTF-8"}, text="ok")
+
+    def post(self, url, *, json, headers, timeout):
+        self.posts.append(json)
+        if len(self.posts) == 1:
+            return FakeResponse(
+                {
+                    "data": {
+                        "goodsReviewList": [{"reviewId": 1, "content": "first"}],
+                        "hasNext": True,
+                        "nextCursorId": 1,
+                        "nextCursorScore": None,
+                        "nextCursorCount": 1,
+                        "loginRequired": False,
+                    }
+                }
+            )
+        return FakeResponse(
+            {
+                "data": {
+                    "goodsReviewList": [{"reviewId": 2, "content": "second"}],
+                    "hasNext": False,
+                    "nextCursorId": None,
+                    "nextCursorScore": None,
+                    "nextCursorCount": None,
+                    "loginRequired": True,
+                }
+            }
+        )
+
+
 class FailingWarmupSession:
     def __init__(self):
         self.headers = {}
@@ -251,6 +286,25 @@ def test_fetch_all_uses_cursors_until_source_has_no_next_page():
     }
     assert session.posts[1]["cursorId"] == 1
     assert session.posts[1]["cursorCount"] == 1
+
+
+def test_cursor_source_stop_reports_quantitative_coverage_when_total_available():
+    session = CursorCoverageSession()
+    client = CurlCffiOliveYoungReviewsClient(session=session)
+
+    result = client.fetch_reviews(goods_number="A000000239676", count=None, page_size=50)
+
+    assert result["coverage"] == {
+        "mode": "cursor",
+        "reportedTotal": 3,
+        "returnedCount": 2,
+        "complete": False,
+        "coveragePercent": 66.67,
+        "missingCount": 1,
+        "missingReason": "Unauthenticated source gate; loginRequired stopped the cursor before the reported total.",
+        "loginRequired": True,
+    }
+    assert any("loginRequired" in warning for warning in result["warnings"])
 
 
 def test_expanded_public_coverage_uses_stats_options_dedupes_and_reports_completeness():

@@ -5,7 +5,7 @@ import sys
 from typing import Any, Dict, Iterable, List, Optional, TextIO
 
 from . import __version__, operations
-from .auth import AUTH_BROWSER_WORKFLOW_GUIDANCE
+from .auth import AUTH_AGENT_AUTH_LIMITATION_GUIDANCE
 from .contracts import (
     COUNT_MAX,
     COUNT_MIN,
@@ -84,8 +84,8 @@ def tool_definitions() -> List[Dict[str, Any]]:
                 "which is the recommended stable public path with the default newest-first DATETIME_DESC sort. "
                 "Use untilSourceStop to follow the current session until Olive Young stops it, or coverage=expanded-public "
                 "for best-effort public fan-out with explicit completeness reporting. Full all-review export is not "
-                "guaranteed without auth; use authorized session material when exact authenticated coverage is required. "
-                f"{AUTH_BROWSER_WORKFLOW_GUIDANCE}"
+                "guaranteed without auth; use user-supplied authorized session material when exact authenticated coverage is required. "
+                f"{AUTH_AGENT_AUTH_LIMITATION_GUIDANCE}"
             ),
             "inputSchema": {
                 "type": "object",
@@ -145,13 +145,13 @@ def tool_definitions() -> List[Dict[str, Any]]:
                     },
                     "authCookie": _json_schema_string(
                         "Raw Cookie header from an authorized logged-in Olive Young session. "
-                        f"{AUTH_BROWSER_WORKFLOW_GUIDANCE} Redacted from tool output."
+                        f"{AUTH_AGENT_AUTH_LIMITATION_GUIDANCE} Redacted from tool output."
                     ),
                     "authCookieFile": _json_schema_string(
-                        "Path to a file containing a raw Cookie header. Preferred for agent-managed secrets; redacted from tool output when resolved."
+                        "Path to a user-supplied file containing a raw Cookie header. Preferred when a human or CI secret store manages the secret; redacted from tool output when resolved."
                     ),
                     "authFromCurl": _json_schema_string(
-                        "Path to a copied authenticated cURL request, often copied from browser DevTools/Network; the tool extracts its Cookie header and redacts it from output."
+                        "Path to a user-supplied authenticated cURL request copied from browser DevTools/Network; the tool extracts its Cookie header and redacts it from output."
                     ),
                 },
                 "additionalProperties": False,

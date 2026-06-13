@@ -8,16 +8,25 @@ from typing import Any, Dict, Optional
 from .contracts import FETCH_REVIEWS_COMMAND
 from .errors import ValidationError, command_recovery, safe_actual
 
-AUTH_BROWSER_WORKFLOW_GUIDANCE = (
-    "Browser-capable agents should ask the user to log in to Olive Young in a trusted browser, "
-    "capture Cookie/cURL material only with explicit permission, and treat it as a secret."
+AUTH_USER_SUPPLIED_SESSION_GUIDANCE = (
+    "For exact coverage, provide user-supplied authorized session material non-interactively with --cookie, "
+    "--cookie-file, --from-curl, or OLIVEYOUNG_COOKIE."
+)
+AUTH_AGENT_AUTH_LIMITATION_GUIDANCE = (
+    "Agents generally cannot extract Olive Young session cookies or authenticated cURL material from browser tools; "
+    "browser MCPs commonly block cookie/query-string access by design. Ask the user to manually save an authenticated "
+    "reviews/cursor request copied as cURL from their own browser DevTools, then pass it with --from-curl <path>."
 )
 AUTH_SECRET_HANDLING_GUIDANCE = "Do not ask for passwords, print cookies, commit cookies, or include cookies in transcripts/logs."
-AUTH_LOGIN_REQUIRED_RECOVERY_GUIDANCE = (
-    "For exact coverage, provide authorized session material non-interactively with --cookie, --cookie-file, "
-    "--from-curl, or OLIVEYOUNG_COOKIE. "
-    f"{AUTH_BROWSER_WORKFLOW_GUIDANCE}"
+AUTH_BROWSER_BLOCK_GUARDRAIL = (
+    "Do not navigate an agent browser directly to the JSON review API or try cross-origin in-page fetches; "
+    "those paths can trigger Olive Young abnormal-access blocks."
 )
+AUTH_LOGIN_REQUIRED_RECOVERY_GUIDANCE = (
+    f"{AUTH_USER_SUPPLIED_SESSION_GUIDANCE} {AUTH_AGENT_AUTH_LIMITATION_GUIDANCE}"
+)
+# Backward-compatible name for older internal imports; the guidance now describes the agent limitation instead of a browser-capture workflow.
+AUTH_BROWSER_WORKFLOW_GUIDANCE = AUTH_AGENT_AUTH_LIMITATION_GUIDANCE
 
 
 def read_auth_file(flag: str, value: str) -> str:

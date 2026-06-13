@@ -21,7 +21,7 @@ def test_prints_root_help():
 
     assert result.returncode == 0
     assert "Olive Young Reviews CLI" in result.stdout
-    assert "Browser-capable agents" in result.stdout
+    assert "Agents generally cannot extract Olive Young session cookies" in result.stdout
     assert result.stderr == ""
 
 
@@ -102,12 +102,13 @@ def test_command_help_mentions_source_stop_coverage_auth_and_page_size_default()
     assert "--from-curl <path>" in result.stdout
     assert "Auth workflow for agents" in result.stdout
     assert "Do not ask for passwords" in result.stdout
-    assert "--cookie-file or --from-curl" in result.stdout
+    assert "--from-curl or --cookie-file" in result.stdout
     assert "default 50" in result.stdout
     assert "bounded newest-first fetches with --count N are the recommended stable path" in result.stdout
     assert "full all-review export" in result.stdout
     assert "Maximum deduplicated recent reviews" in result.stdout
     assert "Use this if the server rejects short sequential systematic requests" in result.stdout
+    assert "Do not navigate an agent browser directly to the JSON review API" in result.stdout
 
 
 def test_rejects_source_stop_and_count_together_before_network_request():

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import operations
-from .auth import AUTH_BROWSER_WORKFLOW_GUIDANCE, AUTH_SECRET_HANDLING_GUIDANCE
+from .auth import AUTH_AGENT_AUTH_LIMITATION_GUIDANCE, AUTH_BROWSER_BLOCK_GUARDRAIL, AUTH_SECRET_HANDLING_GUIDANCE
 from .contracts import COMMANDS, FETCH_REVIEWS_COMMAND, NORMALIZE_PRODUCT_COMMAND
 from .errors import ProductIdentifierError, RecoveryAction, ValidationError, command_recovery
 from .product import PRODUCT_URL_EXAMPLE
@@ -35,8 +35,8 @@ Output:
   Use --pretty for indented JSON. Use --format csv with --out to write Excel-friendly UTF-8-BOM CSV.
 
 Cautions:
-  Full all-review export is not guaranteed from public unauthenticated sessions: the review endpoint is session-gated and may stop before the displayed total review count. The most reliable public path is a bounded recent fetch, such as --count 50 or --count 500 with the default newest-first DATETIME_DESC sort and --page-size 50. Use authorized session material through --cookie, --cookie-file, --from-curl, or OLIVEYOUNG_COOKIE when exact authenticated coverage is required.
-  {AUTH_BROWSER_WORKFLOW_GUIDANCE}
+  Full all-review export is not guaranteed from public unauthenticated sessions: the review endpoint is session-gated and may stop before the displayed total review count. The most reliable public path is a bounded recent fetch, such as --count 50 or --count 500 with the default newest-first DATETIME_DESC sort and --page-size 50. Use user-supplied authorized session material through --cookie, --cookie-file, --from-curl, or OLIVEYOUNG_COOKIE when exact authenticated coverage is required.
+  {AUTH_AGENT_AUTH_LIMITATION_GUIDANCE}
 """
 
 NORMALIZE_HELP = f"""Normalize Olive Young product id
@@ -80,7 +80,7 @@ Options:
   --review-type <value>     Olive Young review filter (default ALL). expanded-public also uses observed source review-type variants.
   --delay-ms <n>            Optional delay between cursor pages (0..10000, default 0). Use this if the server rejects short sequential systematic requests.
   --cookie <cookie>         Raw Cookie header from an authorized logged-in Olive Young session. Overrides --cookie-file, --from-curl, and OLIVEYOUNG_COOKIE. Redacted from output.
-  --cookie-file <path>      Read a raw Cookie header from a local file managed by the user, agent, or CI secret store. Preferred for agent-managed secrets. Redacted from output.
+  --cookie-file <path>      Read a raw Cookie header from a user- or CI-managed local secret file. Redacted from output.
   --from-curl <path>        Read a copied authenticated cURL request and extract its Cookie header. Preferred when copied from browser DevTools/Network. Redacted from output.
   --include-raw             Include raw source review objects in the JSON result.
   --format <json|csv>       Write JSON or CSV when --out is provided (default json). CSV requires --out.
@@ -89,8 +89,8 @@ Options:
   -h, --help                Display this help.
 
 Auth workflow for agents:
-  Public sessions can stop at loginRequired. {AUTH_BROWSER_WORKFLOW_GUIDANCE} Pass the captured material with --cookie-file or --from-curl when possible.
-  {AUTH_SECRET_HANDLING_GUIDANCE} Run a small --count 1 check before large --until-source-stop exports; add --delay-ms if requests are rejected.
+  Public sessions can stop at loginRequired. {AUTH_AGENT_AUTH_LIMITATION_GUIDANCE}
+  Prefer --from-curl or --cookie-file so secrets stay out of command history and transcripts. {AUTH_SECRET_HANDLING_GUIDANCE} {AUTH_BROWSER_BLOCK_GUARDRAIL} Run a small --count 1 check before large --until-source-stop exports; add --delay-ms if requests are rejected.
 
 Result:
   Returns normalized reviews, pagination state, source metadata, references, and warnings.

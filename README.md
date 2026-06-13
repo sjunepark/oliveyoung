@@ -47,21 +47,21 @@ For public-only agents that need the broadest available coverage without auth, u
 uv run oyreviews fetch-reviews --goods-number A000000239676 --coverage expanded-public --page-size 50 --pretty
 ```
 
-If you need exact authenticated coverage, provide authorized session material non-interactively. The cookie is sent on warmup and review API requests and is redacted from CLI/MCP output.
+If you need exact authenticated coverage, provide user-supplied authorized session material non-interactively. The cookie is sent on warmup and review API requests and is redacted from CLI/MCP output.
 
-For browser-capable agents, do not ask the user for their password. Ask the user to log in to Olive Young in a trusted browser, then capture session material only with explicit permission: either a raw `Cookie` header or a copied authenticated cURL request from the browser's network tools. Treat cookies as secrets: prefer a short-lived local file with `--cookie-file` or `--from-curl`, do not print them into transcripts/logs, and do not commit them.
+Agents generally cannot extract Olive Young session cookies or authenticated cURL material from browser tools; browser MCPs commonly block cookie/query-string access by design. Do not send passwords to an agent and do not ask an agent to log in and capture cookies. Instead, have the user manually save an authenticated `reviews/cursor` request from their own browser DevTools: open DevTools → Network while logged in, scroll reviews until a `reviews/cursor` request appears, right-click it, copy as cURL, save it to a local ignored file such as `request.curl`, then run with `--from-curl request.curl`. Treat cookies as secrets: prefer a short-lived local file with `--cookie-file` or `--from-curl`, do not print them into transcripts/logs, and do not commit them.
 
 ```sh
 uv run oyreviews fetch-reviews --goods-number A000000239676 --until-source-stop --page-size 50 --cookie 'OYSESSIONID=...; other=...'
-# or from a CI/agent/browser-exported secret file
+# or from a user-managed secret file
 uv run oyreviews fetch-reviews --goods-number A000000239676 --until-source-stop --cookie-file cookies.txt
-# or from a copied authenticated cURL request containing a Cookie header
+# or from a user-supplied copied authenticated cURL request containing a Cookie header
 uv run oyreviews fetch-reviews --goods-number A000000239676 --until-source-stop --from-curl request.curl
 # or from the environment
 OLIVEYOUNG_COOKIE='OYSESSIONID=...; other=...' uv run oyreviews fetch-reviews --goods-number A000000239676 --until-source-stop
 ```
 
-Before a large authenticated export, run a small `--count 1` check; then use `--until-source-stop` for the current authorized cursor session and add `--delay-ms` if Olive Young rejects short sequential requests.
+Before a large authenticated export, run a small `--count 1` check; then use `--until-source-stop` for the current authorized cursor session and add `--delay-ms` if Olive Young rejects short sequential requests. Do not navigate an agent browser directly to the JSON review API or try cross-origin in-page fetches; those paths can trigger Olive Young abnormal-access blocks.
 
 Fetch 500 reviews with the empirically verified default page size of 50:
 
@@ -92,7 +92,7 @@ uv run oyreviews-mcp
 Register it in an MCP client with command `uv` and args `run --directory /path/to/oliveyoung oyreviews-mcp` (or run the installed `oyreviews-mcp` executable directly). The server provides two read-only tools:
 
 - `oliveyoung_normalize_product` — validate `goodsNumber` or extract it from `productUrl` without network access.
-- `oliveyoung_fetch_reviews` — fetch normalized review rows from Olive Young. It accepts `count` for bounded cursor fetches, `untilSourceStop` to follow the current session until the source stops, `coverage: "expanded-public"` for best-effort public fan-out with completeness metadata, and optional auth inputs (`authCookie`, `authCookieFile`, `authFromCurl`) for authorized authenticated sessions; cookie values are redacted from results. The CLI remains the primary API; use the MCP server when an agent host specifically needs a stdio MCP tool.
+- `oliveyoung_fetch_reviews` — fetch normalized review rows from Olive Young. It accepts `count` for bounded cursor fetches, `untilSourceStop` to follow the current session until the source stops, `coverage: "expanded-public"` for best-effort public fan-out with completeness metadata, and optional user-supplied auth inputs (`authCookie`, `authCookieFile`, `authFromCurl`) for authorized authenticated sessions; cookie values are redacted from results. The CLI remains the primary API; use the MCP server when an agent host specifically needs a stdio MCP tool.
 
 MCP tool results mirror the CLI JSON envelope in `structuredContent` and as JSON text content. Validation failures are returned as tool errors with the same structured recovery fields used by the CLI.
 

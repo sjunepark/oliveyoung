@@ -49,9 +49,9 @@ oyreviews --help
    - CSV export: `uv run oyreviews fetch-reviews --goods-number A000000239676 --count 200 --format csv --out reviews.csv`
 4. Treat `pageSize=50` as the known-good default. Add `--delay-ms 250` or another modest delay if Olive Young rejects short sequential requests.
 
-## Authenticated coverage with cookies
+## Authenticated coverage with user-supplied session material
 
-Public unauthenticated sessions can stop before Olive Young's displayed total when the source returns `loginRequired`. For exact or broader authenticated coverage, provide authorized session material non-interactively:
+Public unauthenticated sessions can stop before Olive Young's displayed total when the source returns `loginRequired`. For exact or broader authenticated coverage, provide user-supplied authorized session material non-interactively:
 
 ```sh
 uv run oyreviews fetch-reviews --goods-number A000000239676 --until-source-stop --cookie-file cookies.txt
@@ -59,16 +59,20 @@ uv run oyreviews fetch-reviews --goods-number A000000239676 --until-source-stop 
 OLIVEYOUNG_COOKIE='OYSESSIONID=...; other=...' uv run oyreviews fetch-reviews --goods-number A000000239676 --until-source-stop
 ```
 
-For browser-capable agents, do not ask the user for passwords or credentials. Ask the user to log in to Olive Young in a trusted browser, then capture session material only with explicit permission: either a raw `Cookie` header or a copied authenticated cURL request from the browser's network tools. Prefer `--cookie-file` or `--from-curl` over `--cookie` so secrets do not appear in command history or transcripts. Do not print, summarize, commit, or persist cookies longer than needed.
+Agents generally cannot extract Olive Young session cookies or authenticated cURL material from browser tools; browser MCPs commonly block cookie/query-string access by design. Do not ask the user for passwords or credentials, and do not ask the user to log in through an agent-controlled browser so the agent can capture cookies. Instead, give the user this manual instruction:
 
-Before running a large authenticated export, do a small smoke check such as `--count 1 --cookie-file cookies.txt`, then switch to `--until-source-stop`.
+> Public coverage stopped because Olive Young required login. To collect the rest: in a browser already logged in to Olive Young, open DevTools → Network, scroll the reviews until a `reviews/cursor` request appears, right-click that request → Copy as cURL, save it to a local ignored file such as `request.curl`, and re-run with `--from-curl request.curl`.
+
+Prefer `--from-curl` or `--cookie-file` over `--cookie` so secrets do not appear in command history or transcripts. Do not print, summarize, commit, or persist cookies longer than needed. Do not navigate an agent browser directly to the JSON review API or try cross-origin in-page fetches; those paths can trigger Olive Young abnormal-access blocks.
+
+Before running a large authenticated export, do a small smoke check such as `--count 1 --from-curl request.curl`, then switch to `--until-source-stop`.
 
 ## Output and recovery
 
 - Successful fetches return normalized reviews under `result.reviews`, plus pagination, coverage metadata, references, and warnings.
 - Failures return `ok: false` with structured `error.code`, `parameter`, `recoverable`, `retryable`, and `recoveryAction` fields when available.
 - Cookie values are redacted from CLI/MCP output, but still treat local files, environment variables, shell history, and transcripts as sensitive.
-- If output warnings mention incomplete coverage or `loginRequired`, retry with authorized session material if the user has approved authenticated collection.
+- If output warnings mention incomplete coverage or `loginRequired`, explain the manual `--from-curl` handoff and retry only after the user supplies authorized session material.
 
 ## Optional MCP server
 

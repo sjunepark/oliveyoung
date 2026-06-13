@@ -36,12 +36,12 @@ def test_mcp_lists_read_only_tools_with_strict_input_schemas():
     assert fetch_properties["all"]["type"] == "boolean"
     assert fetch_properties["coverage"]["enum"] == ["cursor", "expanded-public"]
     assert "authCookie" in fetch_properties
-    assert "Browser-capable agents" in fetch_properties["authCookie"]["description"]
+    assert "Agents generally cannot extract" in fetch_properties["authCookie"]["description"]
     assert "authCookieFile" in fetch_properties
-    assert "agent-managed secrets" in fetch_properties["authCookieFile"]["description"]
+    assert "human or CI secret store" in fetch_properties["authCookieFile"]["description"]
     assert "authFromCurl" in fetch_properties
     assert "DevTools/Network" in fetch_properties["authFromCurl"]["description"]
-    assert "explicit permission" in by_name["oliveyoung_fetch_reviews"]["description"]
+    assert "browser MCPs commonly block" in by_name["oliveyoung_fetch_reviews"]["description"]
     assert by_name["oliveyoung_fetch_reviews"]["annotations"] == {
         "title": "Fetch Olive Young product reviews",
         "readOnlyHint": True,
