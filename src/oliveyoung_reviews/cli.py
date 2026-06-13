@@ -1,18 +1,15 @@
 from __future__ import annotations
 
 import json
-import os
-import shlex
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from .client import CurlCffiOliveYoungReviewsClient
-from .errors import ProductIdentifierError, RecoveryAction, ValidationError, command_recovery, safe_actual, serialize_error
-from .product import PRODUCT_URL_EXAMPLE, product_reference, resolve_product_identifier
+from . import operations
+from .contracts import COMMANDS, FETCH_REVIEWS_COMMAND, NORMALIZE_PRODUCT_COMMAND
+from .errors import ProductIdentifierError, RecoveryAction, ValidationError, command_recovery
+from .product import PRODUCT_URL_EXAMPLE
 from .reviews import reviews_to_csv
-
-COMMANDS = {"normalize-product", "fetch-reviews"}
 
 ROOT_HELP = """Olive Young Reviews CLI
 
@@ -98,17 +95,8 @@ def print_json(envelope: Dict[str, Any], pretty: bool = False) -> None:
     print(json.dumps(envelope, ensure_ascii=False, indent=2 if pretty else None))
 
 
-def failure_envelope(command: str, error: BaseException, pretty: bool = False) -> None:
-    print_json(
-        {
-            "ok": False,
-            "command": command,
-            "error": serialize_error(error),
-            "metadata": {"source": "cli"},
-            "warnings": [],
-        },
-        pretty,
-    )
+def print_failure(command: str, error: BaseException, pretty: bool = False) -> None:
+    print_json(operations.failure_envelope(command, error, source="cli"), pretty)
 
 
 def _parse_int(flag: str, value: str) -> int:
@@ -139,11 +127,11 @@ def parse_options(command: str, args: List[str]) -> Tuple[Dict[str, Any], Dict[s
             cli["pretty"] = True
             index += 1
             continue
-        if arg == "--include-raw" and command == "fetch-reviews":
+        if arg == "--include-raw" and command == FETCH_REVIEWS_COMMAND:
             input_data["includeRaw"] = True
             index += 1
             continue
-        if arg in {"--until-source-stop", "--all"} and command == "fetch-reviews":
+        if arg in {"--until-source-stop", "--all"} and command == FETCH_REVIEWS_COMMAND:
             input_data["untilSourceStop"] = True
             if arg == "--all":
                 input_data["all"] = True
@@ -180,9 +168,9 @@ def parse_options(command: str, args: List[str]) -> Tuple[Dict[str, Any], Dict[s
             input_data["goodsNumber"] = value
         elif arg == "--product-url":
             input_data["productUrl"] = value
-        elif command == "fetch-reviews" and arg == "--count":
+        elif command == FETCH_REVIEWS_COMMAND and arg == "--count":
             input_data["count"] = _parse_int(arg, value)
-        elif command == "fetch-reviews" and arg in {"--page-size", "--size"}:
+        elif command == FETCH_REVIEWS_COMMAND and arg in {"--page-size", "--size"}:
             if "pageSize" in input_data:
                 raise ValidationError(
                     "Provide only one page size flag.",
@@ -193,21 +181,21 @@ def parse_options(command: str, args: List[str]) -> Tuple[Dict[str, Any], Dict[s
                     recovery_action=command_recovery(command),
                 )
             input_data["pageSize"] = _parse_int(arg, value)
-        elif command == "fetch-reviews" and arg == "--sort-type":
+        elif command == FETCH_REVIEWS_COMMAND and arg == "--sort-type":
             input_data["sortType"] = value
-        elif command == "fetch-reviews" and arg == "--review-type":
+        elif command == FETCH_REVIEWS_COMMAND and arg == "--review-type":
             input_data["reviewType"] = value
-        elif command == "fetch-reviews" and arg == "--delay-ms":
+        elif command == FETCH_REVIEWS_COMMAND and arg == "--delay-ms":
             input_data["delayMs"] = _parse_int(arg, value)
-        elif command == "fetch-reviews" and arg == "--coverage":
+        elif command == FETCH_REVIEWS_COMMAND and arg == "--coverage":
             input_data["coverage"] = value
-        elif command == "fetch-reviews" and arg == "--cookie":
+        elif command == FETCH_REVIEWS_COMMAND and arg == "--cookie":
             input_data["authCookie"] = value
-        elif command == "fetch-reviews" and arg == "--cookie-file":
+        elif command == FETCH_REVIEWS_COMMAND and arg == "--cookie-file":
             input_data["authCookieFile"] = value
-        elif command == "fetch-reviews" and arg == "--from-curl":
+        elif command == FETCH_REVIEWS_COMMAND and arg == "--from-curl":
             input_data["authFromCurl"] = value
-        elif command == "fetch-reviews" and arg == "--format":
+        elif command == FETCH_REVIEWS_COMMAND and arg == "--format":
             if value not in {"json", "csv"}:
                 raise ValidationError(
                     "--format must be json or csv.",
@@ -219,7 +207,7 @@ def parse_options(command: str, args: List[str]) -> Tuple[Dict[str, Any], Dict[s
                     recovery_action=command_recovery(command),
                 )
             cli["format"] = value
-        elif command == "fetch-reviews" and arg == "--out":
+        elif command == FETCH_REVIEWS_COMMAND and arg == "--out":
             cli["out"] = value
         else:
             raise ValidationError(
@@ -235,283 +223,10 @@ def parse_options(command: str, args: List[str]) -> Tuple[Dict[str, Any], Dict[s
     return input_data, cli
 
 
-def _validate_range(operation: str, input_data: Dict[str, Any], name: str, minimum: int, maximum: int) -> None:
-    if name not in input_data:
-        return
-    value = input_data[name]
-    if not isinstance(value, bool) and isinstance(value, int) and minimum <= value <= maximum:
-        return
-    raise ValidationError(
-        f"{name} must be an integer from {minimum} to {maximum}.",
-        code="invalid_parameter",
-        operation_name=operation,
-        parameter=name,
-        reason="The value must be an integer within the accepted range.",
-        expected=f"{minimum}..{maximum}",
-        actual=safe_actual(value),
-        recovery_hint=f"Run `oyreviews {operation} --help` and retry with a supported {name} value.",
-        recovery_action=command_recovery(operation),
-    )
-
-
-def _validate_bool(operation: str, input_data: Dict[str, Any], name: str) -> None:
-    if name not in input_data:
-        return
-    value = input_data[name]
-    if isinstance(value, bool):
-        return
-    raise ValidationError(
-        f"{name} must be a boolean.",
-        code="invalid_parameter",
-        operation_name=operation,
-        parameter=name,
-        reason="The value must be true or false and cannot be coerced safely.",
-        expected="Boolean true or false.",
-        actual=safe_actual(value),
-        recovery_hint=f"Use {name}: true or {name}: false, or remove {name} to use the default.",
-        recovery_action=command_recovery(operation),
-    )
-
-
-def _validate_string(operation: str, input_data: Dict[str, Any], name: str) -> None:
-    if name not in input_data:
-        return
-    value = input_data[name]
-    if isinstance(value, str):
-        return
-    raise ValidationError(
-        f"{name} must be a string.",
-        code="invalid_parameter",
-        operation_name=operation,
-        parameter=name,
-        reason="The value must be text and cannot be coerced safely.",
-        expected="String.",
-        actual=safe_actual(value),
-        recovery_hint=f"Use a string value for {name}, or remove {name} to use the default.",
-        recovery_action=command_recovery(operation),
-    )
-
-
-def _read_auth_file(flag: str, value: str) -> str:
-    path = Path(value).expanduser()
-    try:
-        return path.read_text(encoding="utf-8").strip()
-    except OSError as exc:
-        raise ValidationError(
-            f"{flag} could not be read.",
-            code="invalid_parameter",
-            operation_name="fetch-reviews",
-            parameter=flag.lstrip("-").replace("-", ""),
-            reason="The auth source file must exist and be readable by this process.",
-            actual=str(path),
-            recovery_hint=f"Provide a readable file path for {flag}, or use --cookie/OLIVEYOUNG_COOKIE instead.",
-            recovery_action=command_recovery("fetch-reviews"),
-        ) from exc
-
-
-def _extract_cookie_from_curl(text: str) -> Optional[str]:
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    for line in lines:
-        if line.lower().startswith("cookie:"):
-            return line.split(":", 1)[1].strip()
-
-    try:
-        tokens = shlex.split(text)
-    except ValueError:
-        tokens = text.replace("\\\n", " ").split()
-
-    index = 0
-    while index < len(tokens):
-        token = tokens[index]
-        next_value = tokens[index + 1] if index + 1 < len(tokens) else None
-        if token in {"-H", "--header"} and next_value:
-            if next_value.lower().startswith("cookie:"):
-                return next_value.split(":", 1)[1].strip()
-            index += 2
-            continue
-        if token.startswith("-H") and len(token) > 2:
-            header = token[2:].strip()
-            if header.lower().startswith("cookie:"):
-                return header.split(":", 1)[1].strip()
-        if token in {"-b", "--cookie"} and next_value:
-            return next_value.strip()
-        if token.startswith("--cookie="):
-            return token.split("=", 1)[1].strip()
-        index += 1
-    return None
-
-
-def _resolve_auth_cookie(input_data: Dict[str, Any]) -> Optional[str]:
-    auth_cookie = input_data.get("authCookie")
-    if auth_cookie is None and input_data.get("authCookieFile") is not None:
-        auth_cookie = _read_auth_file("--cookie-file", input_data["authCookieFile"])
-    if auth_cookie is None and input_data.get("authFromCurl") is not None:
-        curl_text = _read_auth_file("--from-curl", input_data["authFromCurl"])
-        auth_cookie = _extract_cookie_from_curl(curl_text)
-        if auth_cookie is None:
-            raise ValidationError(
-                "--from-curl did not contain a Cookie header.",
-                code="invalid_parameter",
-                operation_name="fetch-reviews",
-                parameter="fromCurl",
-                reason="Only copied cURL requests with a Cookie header can be used for authenticated review fetching.",
-                expected="A cURL command containing -H 'Cookie: ...' or --cookie '...'.",
-                recovery_hint="Copy an authenticated Olive Young review API request as cURL, or use --cookie/--cookie-file.",
-                recovery_action=command_recovery("fetch-reviews"),
-            )
-    if auth_cookie is None:
-        auth_cookie = os.environ.get("OLIVEYOUNG_COOKIE")
-
-    if auth_cookie is not None and not isinstance(auth_cookie, str):
-        raise ValidationError(
-            "authCookie must be a string.",
-            code="invalid_parameter",
-            operation_name="fetch-reviews",
-            parameter="authCookie",
-            reason="Cookie headers must be provided as text.",
-            expected="A raw Cookie header string.",
-            actual=safe_actual(auth_cookie),
-            recovery_hint="Provide authCookie as a string or remove it.",
-            recovery_action=command_recovery("fetch-reviews"),
-        )
-    if isinstance(auth_cookie, str):
-        auth_cookie = auth_cookie.strip()
-    if auth_cookie is not None and not auth_cookie:
-        raise ValidationError(
-            "Cookie auth material must not be empty.",
-            code="invalid_parameter",
-            operation_name="fetch-reviews",
-            parameter="cookie",
-            reason="An empty Cookie header cannot authenticate a session.",
-            expected="A raw Cookie header copied from an authorized logged-in Olive Young session.",
-            actual="",
-            recovery_hint="Remove the auth option or provide a non-empty Cookie header.",
-            recovery_action=command_recovery("fetch-reviews"),
-        )
-    return auth_cookie
-
-
-def normalize_product_input(input_data: Dict[str, Any]) -> Dict[str, Any]:
-    product = resolve_product_identifier(
-        goods_number=input_data.get("goodsNumber"),
-        product_url=input_data.get("productUrl"),
-    )
-    return {
-        "goodsNumber": product.goods_number,
-        "source": product.source,
-        **({"productUrl": product.product_url} if product.product_url else {}),
-    }
-
-
-def normalize_fetch_reviews_input(input_data: Dict[str, Any]) -> Dict[str, Any]:
-    _validate_bool("fetch-reviews", input_data, "all")
-    _validate_bool("fetch-reviews", input_data, "untilSourceStop")
-    _validate_bool("fetch-reviews", input_data, "includeRaw")
-    _validate_string("fetch-reviews", input_data, "sortType")
-    _validate_string("fetch-reviews", input_data, "reviewType")
-    _validate_string("fetch-reviews", input_data, "coverage")
-    _validate_string("fetch-reviews", input_data, "authCookie")
-    _validate_string("fetch-reviews", input_data, "authCookieFile")
-    _validate_string("fetch-reviews", input_data, "authFromCurl")
-
-    coverage = input_data.get("coverage", "cursor")
-    if coverage not in {"cursor", "expanded-public"}:
-        raise ValidationError(
-            "--coverage must be cursor or expanded-public.",
-            code="invalid_parameter",
-            operation_name="fetch-reviews",
-            parameter="coverage",
-            reason="The coverage mode controls whether the CLI uses only the primary cursor or public fan-out.",
-            expected="cursor or expanded-public",
-            actual=safe_actual(coverage),
-            recovery_hint="Use --coverage cursor for normal fetches or --coverage expanded-public for best-effort public expansion.",
-            recovery_action=command_recovery("fetch-reviews"),
-        )
-
-    until_source_stop = input_data.get("untilSourceStop") is True or input_data.get("all") is True
-    if until_source_stop and "count" in input_data:
-        raise ValidationError(
-            "Provide either --until-source-stop or --count, not both.",
-            code="invalid_request",
-            operation_name="fetch-reviews",
-            parameter="untilSourceStop",
-            reason="--until-source-stop has no count limit, while --count sets an explicit maximum.",
-            expected="Use --until-source-stop by itself, or remove it and keep --count <n>.",
-            recovery_hint="Run `oyreviews fetch-reviews --help` and choose one review limit mode.",
-            recovery_action=command_recovery("fetch-reviews"),
-        )
-    if coverage == "expanded-public" and "count" in input_data:
-        raise ValidationError(
-            "--coverage expanded-public cannot be combined with --count.",
-            code="invalid_request",
-            operation_name="fetch-reviews",
-            parameter="coverage",
-            reason="Expanded public coverage tries to maximize deduplicated public reviews and reports completeness instead of honoring a count cap.",
-            expected="Use --coverage expanded-public without --count, or use --coverage cursor with --count <n>.",
-            recovery_hint="Remove --count for expanded public coverage.",
-            recovery_action=command_recovery("fetch-reviews"),
-        )
-
-    _validate_range("fetch-reviews", input_data, "count", 1, 1000)
-    _validate_range("fetch-reviews", input_data, "pageSize", 1, 100)
-    _validate_range("fetch-reviews", input_data, "delayMs", 0, 10000)
-    product = resolve_product_identifier(
-        goods_number=input_data.get("goodsNumber"),
-        product_url=input_data.get("productUrl"),
-    )
-    auth_cookie = _resolve_auth_cookie(input_data)
-
-    result = {
-        "goodsNumber": product.goods_number,
-        "productSource": product.source,
-        **({"productUrl": product.product_url} if product.product_url else {}),
-        "coverage": coverage,
-        "pageSize": input_data.get("pageSize", 50),
-        "sortType": input_data.get("sortType", "DATETIME_DESC"),
-        "reviewType": input_data.get("reviewType", "ALL"),
-        "delayMs": input_data.get("delayMs", 0),
-        "includeRaw": input_data.get("includeRaw") is True,
-        **({"authCookie": auth_cookie} if auth_cookie else {}),
-    }
-    if until_source_stop:
-        result["untilSourceStop"] = True
-    elif coverage != "expanded-public":
-        result["count"] = input_data.get("count", 50)
-    return result
-
-
-def normalize_product_operation(operation_input: Dict[str, Any]) -> Dict[str, Any]:
-    return {
-        "goodsNumber": operation_input["goodsNumber"],
-        "source": operation_input["source"],
-        **({"productUrl": operation_input["productUrl"]} if operation_input.get("productUrl") else {}),
-        "references": [product_reference(operation_input["goodsNumber"])],
-        "warnings": [],
-    }
-
-
-def fetch_reviews_operation(operation_input: Dict[str, Any]) -> Dict[str, Any]:
-    client = CurlCffiOliveYoungReviewsClient(auth_cookie=operation_input.get("authCookie"))
-    return client.fetch_reviews(
-        goods_number=operation_input["goodsNumber"],
-        count=(
-            None
-            if operation_input.get("untilSourceStop") is True or operation_input["coverage"] == "expanded-public"
-            else operation_input["count"]
-        ),
-        page_size=operation_input["pageSize"],
-        sort_type=operation_input["sortType"],
-        review_type=operation_input["reviewType"],
-        delay_ms=operation_input["delayMs"],
-        include_raw=operation_input["includeRaw"],
-        coverage=operation_input["coverage"],
-    )
-
-
 def validate_output_options(command: str, cli: Dict[str, Any]) -> None:
     output_format = cli.get("format", "json")
     output_path = cli.get("out")
-    if output_format == "csv" and command != "fetch-reviews":
+    if output_format == "csv" and command != FETCH_REVIEWS_COMMAND:
         raise ValidationError(
             "--format csv is only supported by fetch-reviews.",
             code="invalid_request",
@@ -528,42 +243,24 @@ def validate_output_options(command: str, cli: Dict[str, Any]) -> None:
         )
 
 
-def _redact_input(input_data: Dict[str, Any]) -> Dict[str, Any]:
-    if "authCookie" not in input_data:
-        return input_data
-    redacted = dict(input_data)
-    redacted["authCookie"] = "<redacted>"
-    return redacted
-
-
-def success_envelope(command: str, input_data: Dict[str, Any], result: Dict[str, Any], cli: Dict[str, Any]) -> Dict[str, Any]:
-    metadata: Dict[str, Any] = {"source": "cli"}
-    response_result: Dict[str, Any] = result
+def write_output_file(result: Dict[str, Any], cli: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     output_path = cli.get("out")
     output_format = cli.get("format", "json")
+    if output_path is None:
+        return result, {}
 
-    if output_path is not None:
-        path = Path(output_path)
-        if output_format == "csv":
-            path.write_text(reviews_to_csv(result.get("reviews", [])), encoding="utf-8")
-            response_result = {
-                "goodsNumber": result.get("goodsNumber"),
-                "reviewCount": len(result.get("reviews", [])),
-            }
-        else:
-            path.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
-        metadata["outputFile"] = str(path)
-        metadata["outputFormat"] = output_format
+    path = Path(output_path)
+    response_result: Dict[str, Any] = result
+    if output_format == "csv":
+        path.write_text(reviews_to_csv(result.get("reviews", [])), encoding="utf-8")
+        response_result = {
+            "goodsNumber": result.get("goodsNumber"),
+            "reviewCount": len(result.get("reviews", [])),
+        }
+    else:
+        path.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    return {
-        "ok": True,
-        "command": command,
-        "input": _redact_input(input_data),
-        "result": response_result,
-        "metadata": metadata,
-        "references": result.get("references", []),
-        "warnings": result.get("warnings", []),
-    }
+    return response_result, {"outputFile": str(path), "outputFormat": output_format}
 
 
 def run(argv: Optional[List[str]] = None) -> int:
@@ -574,17 +271,7 @@ def run(argv: Optional[List[str]] = None) -> int:
 
     command = args[0]
     if command not in COMMANDS:
-        failure_envelope(
-            command,
-            ValidationError(
-                f"{command} is not a known command.",
-                code="invalid_request",
-                actual=command,
-                expected="normalize-product or fetch-reviews",
-                recovery_hint="Run `oyreviews --help` to inspect available commands.",
-                recovery_action=RecoveryAction(kind="inspect_tool_help"),
-            ),
-        )
+        print_failure(command, operations.unknown_command_error(command))
         return 2
 
     pretty = "--pretty" in args[1:]
@@ -592,24 +279,35 @@ def run(argv: Optional[List[str]] = None) -> int:
         input_data, cli = parse_options(command, args[1:])
         pretty = bool(cli.get("pretty"))
         if cli.get("help"):
-            print(NORMALIZE_HELP if command == "normalize-product" else FETCH_HELP)
+            print(NORMALIZE_HELP if command == NORMALIZE_PRODUCT_COMMAND else FETCH_HELP)
             return 0
         validate_output_options(command, cli)
 
-        if command == "normalize-product":
-            operation_input = normalize_product_input(input_data)
-            result = normalize_product_operation(operation_input)
+        if command == NORMALIZE_PRODUCT_COMMAND:
+            operation_input = operations.normalize_product_input(input_data)
+            result = operations.normalize_product_operation(operation_input)
         else:
-            operation_input = normalize_fetch_reviews_input(input_data)
-            result = fetch_reviews_operation(operation_input)
+            operation_input = operations.normalize_fetch_reviews_input(input_data)
+            result = operations.fetch_reviews_operation(operation_input)
 
-        print_json(success_envelope(command, operation_input, result, cli), pretty)
+        response_result, metadata = write_output_file(result, cli)
+        print_json(
+            operations.success_envelope(
+                command,
+                operation_input,
+                result,
+                source="cli",
+                metadata=metadata,
+                response_result=response_result,
+            ),
+            pretty,
+        )
         return 0
     except (ProductIdentifierError, ValidationError) as error:
-        failure_envelope(command, error, pretty)
+        print_failure(command, error, pretty)
         return 2
     except Exception as error:
-        failure_envelope(command, error, pretty)
+        print_failure(command, error, pretty)
         return 1
 
 

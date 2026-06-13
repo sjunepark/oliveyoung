@@ -1,6 +1,7 @@
 import json
 
 from oliveyoung_reviews import mcp_server
+from oliveyoung_reviews import operations as operations_module
 
 
 def call_result(response):
@@ -40,6 +41,15 @@ def test_mcp_lists_read_only_tools_with_strict_input_schemas():
         "openWorldHint": True,
     }
 
+
+
+def test_mcp_server_does_not_import_cli_adapter():
+    from pathlib import Path
+
+    source = Path(mcp_server.__file__).read_text(encoding="utf-8")
+
+    assert "from .cli import" not in source
+    assert "import oliveyoung_reviews.cli" not in source
 
 def test_mcp_normalizes_product_as_structured_tool_result():
     response = mcp_server.handle_request(
@@ -101,7 +111,7 @@ def test_mcp_fetch_reviews_uses_core_operation_without_file_output(monkeypatch):
             "warnings": [],
         }
 
-    monkeypatch.setattr(mcp_server, "fetch_reviews_operation", fake_fetch_reviews)
+    monkeypatch.setattr(operations_module, "fetch_reviews_operation", fake_fetch_reviews)
 
     response = mcp_server.handle_request(
         {
@@ -147,7 +157,7 @@ def test_mcp_fetch_reviews_accepts_until_source_stop_limit_mode(monkeypatch):
             "warnings": [],
         }
 
-    monkeypatch.setattr(mcp_server, "fetch_reviews_operation", fake_fetch_reviews)
+    monkeypatch.setattr(operations_module, "fetch_reviews_operation", fake_fetch_reviews)
 
     response = mcp_server.handle_request(
         {
@@ -194,7 +204,7 @@ def test_mcp_fetch_reviews_accepts_expanded_public_without_source_stop_input(mon
             "warnings": [],
         }
 
-    monkeypatch.setattr(mcp_server, "fetch_reviews_operation", fake_fetch_reviews)
+    monkeypatch.setattr(operations_module, "fetch_reviews_operation", fake_fetch_reviews)
 
     response = mcp_server.handle_request(
         {
@@ -221,7 +231,7 @@ def test_mcp_rejects_source_stop_and_count_together_before_fetch(monkeypatch):
     def fake_fetch_reviews(operation_input):  # pragma: no cover - validation fails first
         raise AssertionError("fetch should not be called")
 
-    monkeypatch.setattr(mcp_server, "fetch_reviews_operation", fake_fetch_reviews)
+    monkeypatch.setattr(operations_module, "fetch_reviews_operation", fake_fetch_reviews)
 
     response = mcp_server.handle_request(
         {
@@ -248,7 +258,7 @@ def test_mcp_rejects_non_boolean_all_before_fetch(monkeypatch):
     def fake_fetch_reviews(operation_input):  # pragma: no cover - validation fails first
         raise AssertionError("fetch should not be called")
 
-    monkeypatch.setattr(mcp_server, "fetch_reviews_operation", fake_fetch_reviews)
+    monkeypatch.setattr(operations_module, "fetch_reviews_operation", fake_fetch_reviews)
 
     response = mcp_server.handle_request(
         {
@@ -276,7 +286,7 @@ def test_mcp_rejects_unknown_fetch_argument_with_redacted_cookie_like_actual(mon
     def fake_fetch_reviews(operation_input):  # pragma: no cover - validation fails first
         raise AssertionError("fetch should not be called")
 
-    monkeypatch.setattr(mcp_server, "fetch_reviews_operation", fake_fetch_reviews)
+    monkeypatch.setattr(operations_module, "fetch_reviews_operation", fake_fetch_reviews)
 
     cases = [
         ({"authCooke": "OYSESSIONID=mcp-leak"}, "mcp-leak"),
@@ -309,7 +319,7 @@ def test_mcp_rejects_invalid_fetch_option_primitive_types_before_fetch(monkeypat
     def fake_fetch_reviews(operation_input):  # pragma: no cover - validation fails first
         raise AssertionError("fetch should not be called")
 
-    monkeypatch.setattr(mcp_server, "fetch_reviews_operation", fake_fetch_reviews)
+    monkeypatch.setattr(operations_module, "fetch_reviews_operation", fake_fetch_reviews)
 
     cases = [
         ({"count": True}, "count", True),

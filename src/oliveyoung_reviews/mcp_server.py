@@ -4,15 +4,27 @@ import json
 import sys
 from typing import Any, Dict, Iterable, List, Optional, TextIO
 
-from . import __version__
-from .cli import (
-    fetch_reviews_operation,
-    normalize_fetch_reviews_input,
-    normalize_product_input,
-    normalize_product_operation,
-    success_envelope,
+from . import __version__, operations
+from .contracts import (
+    COUNT_MAX,
+    COUNT_MIN,
+    COVERAGE_CURSOR,
+    COVERAGE_EXPANDED_PUBLIC,
+    DEFAULT_DELAY_MS,
+    DEFAULT_FETCH_COUNT,
+    DEFAULT_PAGE_SIZE,
+    DEFAULT_REVIEW_TYPE,
+    DEFAULT_SORT_TYPE,
+    DELAY_MS_MAX,
+    DELAY_MS_MIN,
+    FETCH_ALLOWED_ARGUMENTS,
+    FETCH_REVIEWS_COMMAND,
+    NORMALIZE_ALLOWED_ARGUMENTS,
+    NORMALIZE_PRODUCT_COMMAND,
+    PAGE_SIZE_MAX,
+    PAGE_SIZE_MIN,
 )
-from .errors import ProductIdentifierError, RecoveryAction, ValidationError, serialize_error
+from .errors import ProductIdentifierError, RecoveryAction, ValidationError
 
 SERVER_NAME = "oliveyoung-reviews"
 PROTOCOL_VERSION = "2024-11-05"
@@ -21,26 +33,8 @@ NORMALIZE_TOOL = "oliveyoung_normalize_product"
 FETCH_TOOL = "oliveyoung_fetch_reviews"
 
 TOOL_TO_COMMAND = {
-    NORMALIZE_TOOL: "normalize-product",
-    FETCH_TOOL: "fetch-reviews",
-}
-
-NORMALIZE_ALLOWED_ARGUMENTS = {"goodsNumber", "productUrl"}
-FETCH_ALLOWED_ARGUMENTS = {
-    "goodsNumber",
-    "productUrl",
-    "count",
-    "all",
-    "untilSourceStop",
-    "coverage",
-    "pageSize",
-    "sortType",
-    "reviewType",
-    "delayMs",
-    "includeRaw",
-    "authCookie",
-    "authCookieFile",
-    "authFromCurl",
+    NORMALIZE_TOOL: NORMALIZE_PRODUCT_COMMAND,
+    FETCH_TOOL: FETCH_REVIEWS_COMMAND,
 }
 
 
@@ -97,7 +91,12 @@ def tool_definitions() -> List[Dict[str, Any]]:
                     "productUrl": _json_schema_string(
                         "Olive Young product detail URL on www.oliveyoung.co.kr or m.oliveyoung.co.kr containing goodsNo=."
                     ),
-                    "count": _json_schema_integer("Maximum deduplicated reviews to return with coverage=cursor. Cannot be combined with untilSourceStop or coverage=expanded-public.", 1, 1000, 50),
+                    "count": _json_schema_integer(
+                        "Maximum deduplicated reviews to return with coverage=cursor. Cannot be combined with untilSourceStop or coverage=expanded-public.",
+                        COUNT_MIN,
+                        COUNT_MAX,
+                        DEFAULT_FETCH_COUNT,
+                    ),
                     "untilSourceStop": {
                         "type": "boolean",
                         "default": False,
@@ -110,31 +109,31 @@ def tool_definitions() -> List[Dict[str, Any]]:
                     },
                     "coverage": {
                         "type": "string",
-                        "enum": ["cursor", "expanded-public"],
-                        "default": "cursor",
+                        "enum": [COVERAGE_CURSOR, COVERAGE_EXPANDED_PUBLIC],
+                        "default": COVERAGE_CURSOR,
                         "description": "cursor uses the primary cursor API. expanded-public fans out across public filters and reports completeness; it is best-effort, not authenticated exact coverage.",
                     },
                     "pageSize": _json_schema_integer(
                         "Cursor page size. 50 is empirically verified for 500-review fetches; larger values should be revalidated.",
-                        1,
-                        100,
-                        50,
+                        PAGE_SIZE_MIN,
+                        PAGE_SIZE_MAX,
+                        DEFAULT_PAGE_SIZE,
                     ),
                     "sortType": {
                         "type": "string",
-                        "default": "DATETIME_DESC",
+                        "default": DEFAULT_SORT_TYPE,
                         "description": "Olive Young sort type. DATETIME_DESC is the default primary-cursor setting; expanded-public also uses observed source sort variants.",
                     },
                     "reviewType": {
                         "type": "string",
-                        "default": "ALL",
+                        "default": DEFAULT_REVIEW_TYPE,
                         "description": "Olive Young review filter. ALL is the default primary-cursor setting; expanded-public also uses observed source review-type variants.",
                     },
                     "delayMs": _json_schema_integer(
                         "Optional delay between cursor pages. Use this if the source rejects short sequential requests.",
-                        0,
-                        10000,
-                        0,
+                        DELAY_MS_MIN,
+                        DELAY_MS_MAX,
+                        DEFAULT_DELAY_MS,
                     ),
                     "includeRaw": {
                         "type": "boolean",
@@ -167,16 +166,6 @@ def _safe_json_text(value: Dict[str, Any]) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
-def _failure_envelope(command: str, error: BaseException, *, source: str = "mcp") -> Dict[str, Any]:
-    return {
-        "ok": False,
-        "command": command,
-        "error": serialize_error(error),
-        "metadata": {"source": source},
-        "warnings": [],
-    }
-
-
 def _tool_result(envelope: Dict[str, Any], *, is_error: bool = False) -> Dict[str, Any]:
     result: Dict[str, Any] = {
         "content": [{"type": "text", "text": _safe_json_text(envelope)}],
@@ -188,7 +177,6 @@ def _tool_result(envelope: Dict[str, Any], *, is_error: bool = False) -> Dict[st
 
 
 def _ensure_arguments(tool_name: str, arguments: Any, allowed_arguments: Iterable[str]) -> Dict[str, Any]:
-    command = TOOL_TO_COMMAND[tool_name]
     if arguments is None:
         return {}
     if not isinstance(arguments, dict):
@@ -236,22 +224,20 @@ def call_tool(name: str, arguments: Any) -> Dict[str, Any]:
     try:
         if name == NORMALIZE_TOOL:
             input_data = _ensure_arguments(name, arguments, NORMALIZE_ALLOWED_ARGUMENTS)
-            operation_input = normalize_product_input(input_data)
-            result = normalize_product_operation(operation_input)
-            envelope = success_envelope(command, operation_input, result, {"format": "json", "out": None})
-            envelope["metadata"]["source"] = "mcp"
+            operation_input = operations.normalize_product_input(input_data)
+            result = operations.normalize_product_operation(operation_input)
+            envelope = operations.success_envelope(command, operation_input, result, source="mcp")
             return _tool_result(envelope)
 
         input_data = _ensure_arguments(name, arguments, FETCH_ALLOWED_ARGUMENTS)
-        operation_input = normalize_fetch_reviews_input(input_data)
-        result = fetch_reviews_operation(operation_input)
-        envelope = success_envelope(command, operation_input, result, {"format": "json", "out": None})
-        envelope["metadata"]["source"] = "mcp"
+        operation_input = operations.normalize_fetch_reviews_input(input_data)
+        result = operations.fetch_reviews_operation(operation_input)
+        envelope = operations.success_envelope(command, operation_input, result, source="mcp")
         return _tool_result(envelope)
     except (ProductIdentifierError, ValidationError) as error:
-        return _tool_result(_failure_envelope(command, error), is_error=True)
+        return _tool_result(operations.failure_envelope(command, error, source="mcp"), is_error=True)
     except Exception as error:
-        return _tool_result(_failure_envelope(command, error), is_error=True)
+        return _tool_result(operations.failure_envelope(command, error, source="mcp"), is_error=True)
 
 
 def _jsonrpc_result(message_id: Any, result: Dict[str, Any]) -> Dict[str, Any]:
@@ -294,7 +280,7 @@ def handle_request(message: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         try:
             return _jsonrpc_result(message_id, call_tool(name, arguments))
         except ValidationError as error:
-            envelope = _failure_envelope(name, error)
+            envelope = operations.failure_envelope(name, error, source="mcp")
             return _jsonrpc_error(message_id, -32602, str(error), envelope)
 
     return _jsonrpc_error(message_id, -32601, f"Unsupported MCP method: {method}")

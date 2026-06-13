@@ -3,6 +3,7 @@ import subprocess
 import sys
 
 from oliveyoung_reviews import cli as cli_module
+from oliveyoung_reviews import operations as operations_module
 
 
 def run_cli(args):
@@ -145,7 +146,7 @@ def test_fetch_success_envelope_reports_effective_defaults(monkeypatch, capsys):
                 "warnings": [],
             }
 
-    monkeypatch.setattr(cli_module, "CurlCffiOliveYoungReviewsClient", FakeClient)
+    monkeypatch.setattr(operations_module, "CurlCffiOliveYoungReviewsClient", FakeClient)
 
     exit_code = cli_module.run(["fetch-reviews", "--goods-number", "A000000239676", "--count", "1"])
 
@@ -181,7 +182,7 @@ def test_until_source_stop_passes_unbounded_count_to_client(monkeypatch, capsys)
                 "warnings": [],
             }
 
-    monkeypatch.setattr(cli_module, "CurlCffiOliveYoungReviewsClient", FakeClient)
+    monkeypatch.setattr(operations_module, "CurlCffiOliveYoungReviewsClient", FakeClient)
 
     exit_code = cli_module.run(["fetch-reviews", "--goods-number", "A000000239676", "--until-source-stop"])
 
@@ -229,7 +230,7 @@ def test_expanded_public_coverage_passes_unbounded_count_and_reports_input(monke
                 "warnings": [],
             }
 
-    monkeypatch.setattr(cli_module, "CurlCffiOliveYoungReviewsClient", FakeClient)
+    monkeypatch.setattr(operations_module, "CurlCffiOliveYoungReviewsClient", FakeClient)
 
     exit_code = cli_module.run(["fetch-reviews", "--goods-number", "A000000239676", "--coverage", "expanded-public"])
 
@@ -284,7 +285,7 @@ def test_cookie_file_is_passed_to_client_and_redacted(tmp_path, monkeypatch, cap
                 "warnings": [],
             }
 
-    monkeypatch.setattr(cli_module, "CurlCffiOliveYoungReviewsClient", FakeClient)
+    monkeypatch.setattr(operations_module, "CurlCffiOliveYoungReviewsClient", FakeClient)
 
     exit_code = cli_module.run([
         "fetch-reviews",
@@ -322,7 +323,7 @@ def test_from_curl_extracts_cookie_and_redacts(tmp_path, monkeypatch, capsys):
                 "warnings": [],
             }
 
-    monkeypatch.setattr(cli_module, "CurlCffiOliveYoungReviewsClient", FakeClient)
+    monkeypatch.setattr(operations_module, "CurlCffiOliveYoungReviewsClient", FakeClient)
 
     exit_code = cli_module.run([
         "fetch-reviews",
@@ -358,7 +359,7 @@ def test_cookie_is_passed_to_client_and_redacted_from_success_input(monkeypatch,
                 "warnings": [],
             }
 
-    monkeypatch.setattr(cli_module, "CurlCffiOliveYoungReviewsClient", FakeClient)
+    monkeypatch.setattr(operations_module, "CurlCffiOliveYoungReviewsClient", FakeClient)
 
     exit_code = cli_module.run([
         "fetch-reviews",
