@@ -101,11 +101,13 @@ class CurlCffiOliveYoungReviewsClient:
         api_url: str = DEFAULT_API_URL,
         user_agent: str = DEFAULT_USER_AGENT,
         timeout: float = 20,
+        auth_cookie: Optional[str] = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.api_url = api_url
         self.user_agent = user_agent
         self.timeout = timeout
+        self.auth_cookie = auth_cookie.strip() if auth_cookie else None
         self.session: SessionLike = session if session is not None else requests.Session(impersonate="chrome")
         self.session.headers.update(
             {
@@ -113,6 +115,8 @@ class CurlCffiOliveYoungReviewsClient:
                 "Accept-Language": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
             }
         )
+        if self.auth_cookie:
+            self.session.headers["Cookie"] = self.auth_cookie
         self.warmed_up = False
 
     def warmup(self, goods_number: str) -> None:
@@ -163,17 +167,21 @@ class CurlCffiOliveYoungReviewsClient:
             "cursorScore": cursor.score,
             "cursorCount": cursor.count,
         }
+        headers = {
+            "Accept": "application/json, text/plain, */*",
+            "Content-Type": "application/json",
+            "Origin": self.base_url,
+            "Referer": product_url,
+            "User-Agent": self.user_agent,
+        }
+        if self.auth_cookie:
+            headers["Cookie"] = self.auth_cookie
+
         try:
             response = self.session.post(
                 self.api_url,
                 json=body,
-                headers={
-                    "Accept": "application/json, text/plain, */*",
-                    "Content-Type": "application/json",
-                    "Origin": self.base_url,
-                    "Referer": product_url,
-                    "User-Agent": self.user_agent,
-                },
+                headers=headers,
                 timeout=self.timeout,
             )
         except Exception as exc:
@@ -240,7 +248,7 @@ class CurlCffiOliveYoungReviewsClient:
         self,
         *,
         goods_number: str,
-        count: int,
+        count: Optional[int],
         page_size: int = 50,
         sort_type: str = "DATETIME_DESC",
         review_type: str = "ALL",
@@ -256,7 +264,7 @@ class CurlCffiOliveYoungReviewsClient:
         cursor = Cursor()
         has_next = False
 
-        while len(reviews) < count:
+        while count is None or len(reviews) < count:
             page = self.fetch_page(
                 goods_number=goods_number,
                 cursor=cursor,
@@ -268,7 +276,15 @@ class CurlCffiOliveYoungReviewsClient:
             has_next = page.has_next
 
             if page.login_required:
-                warnings.append("Olive Young marked this page as loginRequired; public review coverage may be incomplete.")
+                if self.auth_cookie:
+                    warnings.append(
+                        "Olive Young marked this page as loginRequired even with the provided cookie; review coverage may be incomplete."
+                    )
+                else:
+                    warnings.append(
+                        "Olive Young marked this page as loginRequired; public unauthenticated review coverage is incomplete. "
+                        "Use a legitimate logged-in browser session via --cookie or OLIVEYOUNG_COOKIE if you need authenticated coverage."
+                    )
 
             for raw_review in page.goods_review_list:
                 normalized = normalize_review(raw_review)
@@ -280,7 +296,7 @@ class CurlCffiOliveYoungReviewsClient:
                 reviews.append(normalized)
                 if include_raw:
                     raw_reviews.append(raw_review)
-                if len(reviews) >= count:
+                if count is not None and len(reviews) >= count:
                     break
 
             cursor = Cursor(
@@ -316,6 +332,7 @@ class CurlCffiOliveYoungReviewsClient:
                 "pageSize": page_size,
                 "delayMs": delay_ms,
                 "warmedUp": self.warmed_up,
+                "authCookieProvided": self.auth_cookie is not None,
             },
             "references": [
                 product_reference(goods_number),

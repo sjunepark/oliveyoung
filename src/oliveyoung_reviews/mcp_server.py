@@ -35,6 +35,7 @@ FETCH_ALLOWED_ARGUMENTS = {
     "reviewType",
     "delayMs",
     "includeRaw",
+    "authCookie",
 }
 
 
@@ -116,6 +117,9 @@ def tool_definitions() -> List[Dict[str, Any]]:
                         "default": False,
                         "description": "Include raw Olive Young source review objects alongside normalized rows.",
                     },
+                    "authCookie": _json_schema_string(
+                        "Raw Cookie header from a legitimate logged-in Olive Young browser session. Redacted from tool output."
+                    ),
                 },
                 "additionalProperties": False,
             },

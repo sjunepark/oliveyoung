@@ -65,6 +65,41 @@ class FakeSession:
         )
 
 
+class AllPagesSession:
+    def __init__(self):
+        self.headers = {}
+        self.posts = []
+
+    def get(self, url, *, timeout):
+        return FakeResponse(headers={"content-type": "text/html;charset=UTF-8"}, text="ok")
+
+    def post(self, url, *, json, headers, timeout):
+        self.posts.append(json)
+        if len(self.posts) == 1:
+            return FakeResponse(
+                {
+                    "data": {
+                        "goodsReviewList": [{"reviewId": 1, "content": "first"}],
+                        "hasNext": True,
+                        "nextCursorId": 1,
+                        "nextCursorScore": None,
+                        "nextCursorCount": 1,
+                    }
+                }
+            )
+        return FakeResponse(
+            {
+                "data": {
+                    "goodsReviewList": [{"reviewId": 2, "content": "second"}],
+                    "hasNext": False,
+                    "nextCursorId": None,
+                    "nextCursorScore": None,
+                    "nextCursorCount": None,
+                }
+            }
+        )
+
+
 class FailingWarmupSession:
     def __init__(self):
         self.headers = {}
@@ -133,6 +168,39 @@ def test_warms_product_page_posts_cursor_payload_dedupes_and_normalizes():
     assert result["reviews"][0]["content"] == "좋아요\r\n재구매합니다"
     assert result["pagination"]["duplicateCount"] == 1
     assert result["metadata"]["pageSize"] == 50
+    assert result["metadata"]["authCookieProvided"] is False
+
+
+def test_auth_cookie_is_sent_on_warmup_session_and_review_post():
+    session = FakeSession()
+    client = CurlCffiOliveYoungReviewsClient(session=session, auth_cookie="OYSESSIONID=abc; other=def")
+
+    result = client.fetch_reviews(goods_number="A000000239676", count=1)
+
+    assert session.headers["Cookie"] == "OYSESSIONID=abc; other=def"
+    assert session.posts[0][2]["Cookie"] == "OYSESSIONID=abc; other=def"
+    assert result["metadata"]["authCookieProvided"] is True
+
+
+def test_fetch_all_uses_cursors_until_source_has_no_next_page():
+    session = AllPagesSession()
+    client = CurlCffiOliveYoungReviewsClient(session=session)
+
+    result = client.fetch_reviews(goods_number="A000000239676", count=None, page_size=50)
+
+    assert [review["reviewId"] for review in result["reviews"]] == [1, 2]
+    assert result["pagination"] == {
+        "requestedCount": None,
+        "returnedCount": 2,
+        "pageCount": 2,
+        "hasNext": False,
+        "nextCursorId": None,
+        "nextCursorScore": None,
+        "nextCursorCount": None,
+        "duplicateCount": 0,
+    }
+    assert session.posts[1]["cursorId"] == 1
+    assert session.posts[1]["cursorCount"] == 1
 
 
 def test_wraps_warmup_request_failures_as_source_errors():

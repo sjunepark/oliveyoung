@@ -26,6 +26,7 @@ def test_mcp_lists_read_only_tools_with_strict_input_schemas():
     assert set(by_name) == {"oliveyoung_normalize_product", "oliveyoung_fetch_reviews"}
     assert by_name["oliveyoung_normalize_product"]["inputSchema"]["additionalProperties"] is False
     assert by_name["oliveyoung_fetch_reviews"]["inputSchema"]["properties"]["count"]["maximum"] == 1000
+    assert "authCookie" in by_name["oliveyoung_fetch_reviews"]["inputSchema"]["properties"]
     assert by_name["oliveyoung_fetch_reviews"]["annotations"] == {
         "title": "Fetch Olive Young product reviews",
         "readOnlyHint": True,
@@ -82,6 +83,8 @@ def test_mcp_rejects_unknown_argument_as_tool_error_envelope():
 
 
 def test_mcp_fetch_reviews_uses_core_operation_without_file_output(monkeypatch):
+    monkeypatch.delenv("OLIVEYOUNG_COOKIE", raising=False)
+
     def fake_fetch_reviews(operation_input):
         return {
             "goodsNumber": operation_input["goodsNumber"],

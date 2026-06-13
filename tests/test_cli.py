@@ -85,17 +85,46 @@ def test_csv_requires_out_before_network_request():
     assert parsed["error"]["parameter"] == "out"
 
 
-def test_command_help_mentions_optional_delay_and_page_size_default():
+def test_command_help_mentions_optional_delay_all_cookie_and_page_size_default():
     result = run_cli(["fetch-reviews", "--help"])
 
     assert result.returncode == 0
+    assert "oyreviews fetch-reviews --goods-number A000000239676 --all [--page-size 50] [--cookie '<Cookie header>']" in result.stdout
     assert "--page-size <n>" in result.stdout
+    assert "--all" in result.stdout
+    assert "--cookie <cookie>" in result.stdout
     assert "default 50" in result.stdout
     assert "Use this if the server rejects short sequential systematic requests" in result.stdout
 
 
+def test_rejects_all_and_count_together_before_network_request():
+    result = run_cli(["fetch-reviews", "--goods-number", "A000000239676", "--all", "--count", "10"])
+
+    assert result.returncode == 2
+    assert result.stderr == ""
+    parsed = json.loads(result.stdout)
+    assert parsed["error"]["code"] == "invalid_request"
+    assert parsed["error"]["parameter"] == "all"
+    assert "either --all or --count" in parsed["error"]["message"]
+
+
+def test_rejects_empty_cookie_before_network_request(monkeypatch, capsys):
+    monkeypatch.delenv("OLIVEYOUNG_COOKIE", raising=False)
+
+    exit_code = cli_module.run(["fetch-reviews", "--goods-number", "A000000239676", "--cookie", ""])
+
+    assert exit_code == 2
+    parsed = json.loads(capsys.readouterr().out)
+    assert parsed["error"]["parameter"] == "cookie"
+
+
 def test_fetch_success_envelope_reports_effective_defaults(monkeypatch, capsys):
+    monkeypatch.delenv("OLIVEYOUNG_COOKIE", raising=False)
+
     class FakeClient:
+        def __init__(self, **kwargs):
+            assert kwargs == {"auth_cookie": None}
+
         def fetch_reviews(self, **kwargs):
             return {
                 "goodsNumber": kwargs["goods_number"],
@@ -127,3 +156,75 @@ def test_fetch_success_envelope_reports_effective_defaults(monkeypatch, capsys):
         "delayMs": 0,
         "includeRaw": False,
     }
+
+
+def test_fetch_all_passes_unbounded_count_to_client(monkeypatch, capsys):
+    monkeypatch.delenv("OLIVEYOUNG_COOKIE", raising=False)
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            assert kwargs == {"auth_cookie": None}
+
+        def fetch_reviews(self, **kwargs):
+            return {
+                "goodsNumber": kwargs["goods_number"],
+                "reviews": [],
+                "pagination": {"requestedCount": kwargs["count"], "returnedCount": 0},
+                "metadata": {"pageSize": kwargs["page_size"]},
+                "references": [],
+                "warnings": [],
+            }
+
+    monkeypatch.setattr(cli_module, "CurlCffiOliveYoungReviewsClient", FakeClient)
+
+    exit_code = cli_module.run(["fetch-reviews", "--goods-number", "A000000239676", "--all"])
+
+    assert exit_code == 0
+    parsed = json.loads(capsys.readouterr().out)
+    assert parsed["input"] == {
+        "goodsNumber": "A000000239676",
+        "productSource": "goodsNumber",
+        "all": True,
+        "pageSize": 50,
+        "sortType": "DATETIME_DESC",
+        "reviewType": "ALL",
+        "delayMs": 0,
+        "includeRaw": False,
+    }
+    assert parsed["result"]["pagination"]["requestedCount"] is None
+
+
+def test_cookie_is_passed_to_client_and_redacted_from_success_input(monkeypatch, capsys):
+    monkeypatch.delenv("OLIVEYOUNG_COOKIE", raising=False)
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            assert kwargs == {"auth_cookie": "OYSESSIONID=secret"}
+
+        def fetch_reviews(self, **kwargs):
+            return {
+                "goodsNumber": kwargs["goods_number"],
+                "reviews": [],
+                "pagination": {"requestedCount": kwargs["count"], "returnedCount": 0},
+                "metadata": {"pageSize": kwargs["page_size"], "authCookieProvided": True},
+                "references": [],
+                "warnings": [],
+            }
+
+    monkeypatch.setattr(cli_module, "CurlCffiOliveYoungReviewsClient", FakeClient)
+
+    exit_code = cli_module.run([
+        "fetch-reviews",
+        "--goods-number",
+        "A000000239676",
+        "--count",
+        "1",
+        "--cookie",
+        "OYSESSIONID=secret",
+    ])
+
+    assert exit_code == 0
+    output = capsys.readouterr().out
+    parsed = json.loads(output)
+    assert parsed["input"]["authCookie"] == "<redacted>"
+    assert "secret" not in output

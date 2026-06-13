@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -19,6 +20,7 @@ Usage:
   oyreviews normalize-product --goods-number A000000239676 [--pretty]
   oyreviews normalize-product --product-url <url> [--pretty]
   oyreviews fetch-reviews --goods-number A000000239676 [--count 50] [--page-size 50] [--pretty]
+  oyreviews fetch-reviews --goods-number A000000239676 --all [--page-size 50] [--cookie '<Cookie header>']
   oyreviews fetch-reviews --product-url <url> --format csv --out reviews.csv
 
 Commands:
@@ -33,7 +35,7 @@ Output:
   Use --pretty for indented JSON. Use --format csv with --out to write Excel-friendly UTF-8-BOM CSV.
 
 Cautions:
-  The review endpoint is session-gated and may reject short sequential systematic requests. If that happens, retry with --delay-ms, lower --count, or lower request frequency.
+  The review endpoint is session-gated and may reject short sequential systematic requests. Public unauthenticated sessions may stop before the displayed total review count; use a legitimate logged-in browser cookie only for sessions you are authorized to access.
 """
 
 NORMALIZE_HELP = f"""Normalize Olive Young product id
@@ -60,17 +62,20 @@ Use curl-cffi Chrome impersonation, warm up an Olive Young session, call the mob
 
 Usage:
   oyreviews fetch-reviews --goods-number A000000239676 --count 50 [--page-size 50]
+  oyreviews fetch-reviews --goods-number A000000239676 --all [--page-size 50] [--cookie '<Cookie header>']
   oyreviews fetch-reviews --product-url '{PRODUCT_URL_EXAMPLE}' --format csv --out reviews.csv
 
 Options:
   --goods-number <id>       Olive Young goodsNo value, e.g. A000000239676.
   --product-url <url>       Strict Olive Young product detail URL on www.oliveyoung.co.kr or m.oliveyoung.co.kr containing goodsNo=... .
-  --count <n>               Maximum deduplicated reviews to return (1..1000, default 50).
+  --count <n>               Maximum deduplicated reviews to return (1..1000, default 50). Cannot be combined with --all.
+  --all                     Fetch every publicly exposed review by following cursors until Olive Young returns hasNext=false. Cannot be combined with --count.
   --page-size <n>           Cursor page size (1..100, default 50). 50 is empirically verified for 500-review fetches; larger values should be revalidated.
   --size <n>                Deprecated alias for --page-size.
   --sort-type <value>       Olive Young sort type (default DATETIME_DESC; only DATETIME_DESC is verified).
   --review-type <value>     Olive Young review filter (default ALL; only ALL is verified).
   --delay-ms <n>            Optional delay between cursor pages (0..10000, default 0). Use this if the server rejects short sequential systematic requests.
+  --cookie <cookie>         Raw Cookie header from your legitimate logged-in Olive Young browser session. Also supported via OLIVEYOUNG_COOKIE. Redacted from output.
   --include-raw             Include raw source review objects in the JSON result.
   --format <json|csv>       Write JSON or CSV when --out is provided (default json). CSV requires --out.
   --out <path>              Write result data to a file; stdout remains a JSON envelope.
@@ -131,6 +136,20 @@ def parse_options(command: str, args: List[str]) -> Tuple[Dict[str, Any], Dict[s
             input_data["includeRaw"] = True
             index += 1
             continue
+        if arg == "--all" and command == "fetch-reviews":
+            input_data["all"] = True
+            index += 1
+            continue
+        if arg in {"--all", "--include-raw"}:
+            raise ValidationError(
+                f"{arg} is not a supported flag for {command}.",
+                code="unknown_parameter",
+                operation_name=command,
+                parameter=arg.lstrip("-"),
+                reason="The command does not accept this flag.",
+                recovery_hint=f"Run `oyreviews {command} --help` and remove {arg}.",
+                recovery_action=command_recovery(command),
+            )
         if not arg.startswith("--"):
             raise ValidationError(
                 f"Unexpected positional argument: {arg}",
@@ -171,6 +190,8 @@ def parse_options(command: str, args: List[str]) -> Tuple[Dict[str, Any], Dict[s
             input_data["reviewType"] = value
         elif command == "fetch-reviews" and arg == "--delay-ms":
             input_data["delayMs"] = _parse_int(arg, value)
+        elif command == "fetch-reviews" and arg == "--cookie":
+            input_data["authCookie"] = value
         elif command == "fetch-reviews" and arg == "--format":
             if value not in {"json", "csv"}:
                 raise ValidationError(
@@ -231,6 +252,17 @@ def normalize_product_input(input_data: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def normalize_fetch_reviews_input(input_data: Dict[str, Any]) -> Dict[str, Any]:
+    if input_data.get("all") is True and "count" in input_data:
+        raise ValidationError(
+            "Provide either --all or --count, not both.",
+            code="invalid_request",
+            operation_name="fetch-reviews",
+            parameter="all",
+            reason="--all has no count limit, while --count sets an explicit maximum.",
+            expected="Use --all by itself, or remove --all and keep --count <n>.",
+            recovery_hint="Run `oyreviews fetch-reviews --help` and choose one review limit mode.",
+            recovery_action=command_recovery("fetch-reviews"),
+        )
     _validate_range("fetch-reviews", input_data, "count", 1, 1000)
     _validate_range("fetch-reviews", input_data, "pageSize", 1, 100)
     _validate_range("fetch-reviews", input_data, "delayMs", 0, 10000)
@@ -238,16 +270,45 @@ def normalize_fetch_reviews_input(input_data: Dict[str, Any]) -> Dict[str, Any]:
         goods_number=input_data.get("goodsNumber"),
         product_url=input_data.get("productUrl"),
     )
+    auth_cookie = input_data["authCookie"] if "authCookie" in input_data else os.environ.get("OLIVEYOUNG_COOKIE")
+    if auth_cookie is not None and not isinstance(auth_cookie, str):
+        raise ValidationError(
+            "authCookie must be a string.",
+            code="invalid_parameter",
+            operation_name="fetch-reviews",
+            parameter="authCookie",
+            reason="Cookie headers must be provided as text.",
+            expected="A raw Cookie header string.",
+            actual=safe_actual(auth_cookie),
+            recovery_hint="Provide authCookie as a string or remove it.",
+            recovery_action=command_recovery("fetch-reviews"),
+        )
+    if isinstance(auth_cookie, str):
+        auth_cookie = auth_cookie.strip()
+    if auth_cookie is not None and not auth_cookie:
+        raise ValidationError(
+            "--cookie must not be empty.",
+            code="invalid_parameter",
+            operation_name="fetch-reviews",
+            parameter="cookie",
+            reason="An empty Cookie header cannot authenticate a session.",
+            expected="A raw Cookie header copied from a legitimate logged-in Olive Young browser session.",
+            actual="",
+            recovery_hint="Remove --cookie or provide a non-empty Cookie header.",
+            recovery_action=command_recovery("fetch-reviews"),
+        )
+    fetch_all = input_data.get("all") is True
     return {
         "goodsNumber": product.goods_number,
         "productSource": product.source,
         **({"productUrl": product.product_url} if product.product_url else {}),
-        "count": input_data.get("count", 50),
+        **({"all": True} if fetch_all else {"count": input_data.get("count", 50)}),
         "pageSize": input_data.get("pageSize", 50),
         "sortType": input_data.get("sortType", "DATETIME_DESC"),
         "reviewType": input_data.get("reviewType", "ALL"),
         "delayMs": input_data.get("delayMs", 0),
         "includeRaw": input_data.get("includeRaw") is True,
+        **({"authCookie": auth_cookie} if auth_cookie else {}),
     }
 
 
@@ -262,10 +323,10 @@ def normalize_product_operation(operation_input: Dict[str, Any]) -> Dict[str, An
 
 
 def fetch_reviews_operation(operation_input: Dict[str, Any]) -> Dict[str, Any]:
-    client = CurlCffiOliveYoungReviewsClient()
+    client = CurlCffiOliveYoungReviewsClient(auth_cookie=operation_input.get("authCookie"))
     return client.fetch_reviews(
         goods_number=operation_input["goodsNumber"],
-        count=operation_input["count"],
+        count=None if operation_input.get("all") is True else operation_input["count"],
         page_size=operation_input["pageSize"],
         sort_type=operation_input["sortType"],
         review_type=operation_input["reviewType"],
@@ -294,6 +355,14 @@ def validate_output_options(command: str, cli: Dict[str, Any]) -> None:
         )
 
 
+def _redact_input(input_data: Dict[str, Any]) -> Dict[str, Any]:
+    if "authCookie" not in input_data:
+        return input_data
+    redacted = dict(input_data)
+    redacted["authCookie"] = "<redacted>"
+    return redacted
+
+
 def success_envelope(command: str, input_data: Dict[str, Any], result: Dict[str, Any], cli: Dict[str, Any]) -> Dict[str, Any]:
     metadata: Dict[str, Any] = {"source": "cli"}
     response_result: Dict[str, Any] = result
@@ -316,7 +385,7 @@ def success_envelope(command: str, input_data: Dict[str, Any], result: Dict[str,
     return {
         "ok": True,
         "command": command,
-        "input": input_data,
+        "input": _redact_input(input_data),
         "result": response_result,
         "metadata": metadata,
         "references": result.get("references", []),
