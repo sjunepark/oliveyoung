@@ -7,6 +7,30 @@ description: Use when an agent needs to normalize Olive Young product identifier
 
 Use the `oyreviews` CLI as the primary API. It prints one structured JSON envelope to stdout on success or failure, so agents should parse stdout JSON instead of scraping terminal prose.
 
+## Getting the CLI
+
+The canonical source is the public GitHub repository: <https://github.com/sjunepark/oliveyoung>.
+
+If you are already inside a checkout of that repository, run the CLI through `uv run`:
+
+```sh
+uv run oyreviews --help
+```
+
+If the repository is not checked out locally, use `uvx` directly from GitHub:
+
+```sh
+uvx --from git+https://github.com/sjunepark/oliveyoung.git oyreviews --help
+uvx --from git+https://github.com/sjunepark/oliveyoung.git oyreviews fetch-reviews --goods-number A000000239676 --count 50 --pretty
+```
+
+For a reusable local install:
+
+```sh
+uv tool install git+https://github.com/sjunepark/oliveyoung.git
+oyreviews --help
+```
+
 ## Workflow
 
 1. Inspect current help first, especially before live fetches:
