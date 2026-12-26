@@ -174,13 +174,10 @@ class ExpandedPublicSession:
         self.posts.append(json)
         if json.get("itemNumberList") == ["001"]:
             rows = [{"reviewId": 1, "content": "first"}, {"reviewId": 2, "content": "second"}]
-            login_required = False
         elif json.get("reviewType") == "PHOTO":
             rows = [{"reviewId": 3, "content": "photo", "hasPhoto": True}]
-            login_required = False
         else:
             rows = [{"reviewId": 1, "content": "first"}]
-            login_required = json.get("sortType") == "DATETIME_DESC"
         return FakeResponse(
             {
                 "data": {
@@ -189,7 +186,7 @@ class ExpandedPublicSession:
                     "nextCursorId": None,
                     "nextCursorScore": None,
                     "nextCursorCount": None,
-                    "loginRequired": login_required,
+                    "loginRequired": False,
                 }
             }
         )
@@ -288,7 +285,7 @@ def test_fetch_all_uses_cursors_until_source_has_no_next_page():
     assert session.posts[1]["cursorCount"] == 1
 
 
-def test_cursor_source_stop_reports_quantitative_coverage_when_total_available():
+def test_cursor_login_stop_reports_partial_coverage_without_requesting_more_data():
     session = CursorCoverageSession()
     client = CurlCffiOliveYoungReviewsClient(session=session)
 
@@ -296,15 +293,17 @@ def test_cursor_source_stop_reports_quantitative_coverage_when_total_available()
 
     assert result["coverage"] == {
         "mode": "cursor",
-        "reportedTotal": 3,
+        "reportedTotal": None,
         "returnedCount": 2,
         "complete": False,
-        "coveragePercent": 66.67,
-        "missingCount": 1,
-        "missingReason": "Unauthenticated source gate; loginRequired stopped the cursor before the reported total.",
+        "coveragePercent": None,
+        "missingCount": None,
+        "missingReason": "The source requires sign-in. Public coverage is incomplete.",
         "loginRequired": True,
     }
     assert any("loginRequired" in warning for warning in result["warnings"])
+    assert any("Leave sign-in to the user" in warning for warning in result["warnings"])
+    assert all("--from-curl" not in warning for warning in result["warnings"])
 
 
 def test_expanded_public_coverage_uses_stats_options_dedupes_and_reports_completeness():
@@ -323,7 +322,7 @@ def test_expanded_public_coverage_uses_stats_options_dedupes_and_reports_complet
         "missingCount": 0,
         "missingReason": None,
         "partitionCount": len(result["coveragePartitions"]),
-        "loginRequired": True,
+        "loginRequired": False,
     }
     assert any(post.get("itemNumberList") == ["001"] for post in session.posts)
     assert any(post.get("reviewType") == "PHOTO" for post in session.posts)
@@ -340,7 +339,7 @@ def test_expanded_public_incomplete_coverage_does_not_claim_cursor_continuation(
 
     assert result["coverage"]["complete"] is False
     assert result["coverage"]["missingCount"] == 1
-    assert result["coverage"]["missingReason"] == "Unauthenticated source gate; provide authorized session material for exact coverage."
+    assert result["coverage"]["missingReason"] == "Expanded public endpoint coverage did not match the reported review total."
     assert result["pagination"]["hasNext"] is False
     assert result["pagination"]["nextCursorId"] is None
     assert result["pagination"]["nextCursorScore"] is None
@@ -419,3 +418,145 @@ def test_wraps_source_failure_payloads_as_source_errors():
     assert serialized["retryable"] is True
     assert serialized["sourceUrl"] == "https://m.oliveyoung.co.kr/review/api/v2/reviews/cursor"
     assert "cursor API response" in serialized["recoveryHint"]
+
+
+@pytest.mark.parametrize("mode,count", [("cursor", 50), ("cursor", None), ("expanded-public", None)])
+def test_login_signal_ends_all_requests_even_when_the_count_matches(mode, count):
+    class Gated(ExpandedPublicSession):
+        def get(self, url, *, timeout):
+            assert not self.posts, "no metadata requests after a login gate"
+            return super().get(url, timeout=timeout)
+
+        def post(self, url, **kwargs):
+            assert not self.posts, "no further pages or filters after a login gate"
+            self.posts.append(url)
+            return FakeResponse({"data": {
+                "goodsReviewList": [{"reviewId": 1, "content": "public"}],
+                "hasNext": True, "nextCursorId": 2, "nextCursorCount": 1, "nextCursorScore": 3,
+                "loginRequired": True,
+            }})
+
+    session = Gated(reported_count=1)
+    result = CurlCffiOliveYoungReviewsClient(session=session).fetch_reviews(
+        goods_number="A000000239676", count=count, coverage=mode
+    )
+    assert len(session.posts) == 1
+    assert len(result["reviews"]) == 1
+    assert result["coverage"]["complete"] is False
+    assert result["coverage"]["loginRequired"] is True
+    assert result["pagination"]["hasNext"] is False
+    for key in ("nextCursorId", "nextCursorCount", "nextCursorScore"):
+        assert result["pagination"][key] is None
+
+
+@pytest.mark.parametrize("status", [401, 403, 429])
+def test_refused_metadata_stops_expansion(status):
+    class Refused(ExpandedPublicSession):
+        def get(self, url, *, timeout):
+            if url.endswith("/stats"):
+                return FakeResponse(status_code=status)
+            return super().get(url, timeout=timeout)
+
+    session = Refused()
+    with pytest.raises(OliveYoungSourceError) as denied:
+        CurlCffiOliveYoungReviewsClient(session=session).fetch_reviews(
+            goods_number="A000000239676", count=None, coverage="expanded-public"
+        )
+    assert denied.value.status == status and not denied.value.retryable
+    assert not session.posts and not any(url.endswith("/count") for url in session.gets)
+
+
+@pytest.mark.parametrize("http_status", [200, 400])
+@pytest.mark.parametrize("stage", ["warmup", "stats", "options", "page"])
+@pytest.mark.parametrize("gate", [
+    {"loginRequired": True},
+    {"status": "LOGIN_REQUIRED"},
+    {"status": "FAIL", "data": {"loginRequired": True}},
+])
+def test_sign_in_messages_stop_every_response_path(stage, gate, http_status):
+    class Gated(ExpandedPublicSession):
+        blocked = False
+
+        def get(self, url, *, timeout):
+            assert not self.blocked
+            if stage == "warmup" or (stage == "stats" and url.endswith("/stats")) or (
+                stage == "options" and url.endswith("/count")
+            ):
+                self.blocked = True
+                return FakeResponse(gate, status_code=http_status)
+            return super().get(url, timeout=timeout)
+
+        def post(self, url, **kwargs):
+            assert not self.blocked
+            self.blocked = True
+            return FakeResponse(gate, status_code=http_status)
+
+    client = CurlCffiOliveYoungReviewsClient(session=Gated())
+    with pytest.raises(OliveYoungSourceError) as stopped:
+        client.fetch_reviews(goods_number="A000000239676", count=None, coverage="expanded-public")
+    assert stopped.value.code == "login_required"
+    assert not stopped.value.retryable
+
+
+@pytest.mark.parametrize("mode", ["cursor", "expanded-public"])
+@pytest.mark.parametrize("status", [403, 400])
+def test_refusal_on_second_page_keeps_rows_and_ends_coverage(mode, status):
+    class Partial(ExpandedPublicSession):
+        def post(self, url, **kwargs):
+            self.posts.append(url)
+            if len(self.posts) == 1:
+                return FakeResponse({"data": {
+                    "goodsReviewList": [{"reviewId": 1, "content": "first"}],
+                    "hasNext": True, "nextCursorId": 1,
+                }})
+            return FakeResponse({"status": "LOGIN_REQUIRED"}, status_code=status)
+
+    session = Partial()
+    result = CurlCffiOliveYoungReviewsClient(session=session).fetch_reviews(
+        goods_number="A000000239676", count=None, coverage=mode
+    )
+    assert len(session.posts) == 2
+    assert len(result["reviews"]) == 1 and not result["pagination"]["hasNext"]
+    assert not result["coverage"]["complete"]
+    if status == 403:
+        assert "403" in str(result["warnings"])
+    else:
+        assert result["coverage"]["loginRequired"]
+
+
+def test_optional_total_can_require_sign_in_after_a_successful_cursor_page():
+    class Partial(ExpandedPublicSession):
+        def post(self, url, **kwargs):
+            return FakeResponse({"data": {
+                "goodsReviewList": [{"reviewId": 1}], "hasNext": False, "nextCursorId": 2,
+            }})
+
+        def get(self, url, *, timeout):
+            if url.endswith("/stats"):
+                return FakeResponse({"data": {"loginRequired": True}})
+            return super().get(url, timeout=timeout)
+
+    result = CurlCffiOliveYoungReviewsClient(session=Partial()).fetch_reviews(
+        goods_number="A000000239676", count=None
+    )
+    assert len(result["reviews"]) == 1
+    assert result["coverage"]["loginRequired"] and not result["coverage"]["complete"]
+    assert result["pagination"]["nextCursorId"] is None
+
+
+@pytest.mark.parametrize("mode", ["cursor", "expanded-public"])
+def test_a_reported_total_smaller_than_the_unique_count_is_inconsistent(mode):
+    class Excess(ExpandedPublicSession):
+        def post(self, url, **kwargs):
+            return FakeResponse({"data": {"goodsReviewList": [
+                {"reviewId": 1}, {"reviewId": 1}, {"reviewId": 2},
+            ]}})
+
+    result = CurlCffiOliveYoungReviewsClient(session=Excess(reported_count=1)).fetch_reviews(
+        goods_number="A000000239676", count=None, coverage=mode
+    )
+    assert result["pagination"]["duplicateCount"] == 1
+    assert not result["coverage"]["complete"]
+    assert result["coverage"]["coveragePercent"] is None
+    assert result["coverage"]["missingCount"] is None
+    assert result["warnings"]
