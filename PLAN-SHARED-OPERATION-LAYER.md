@@ -1,5 +1,10 @@
 # Shared operation layer for CLI and MCP
 
+This completed design predates the public-only agent interface.
+[Current usage](README.md) and [the skill](skills/oliveyoung-reviews/SKILL.md)
+govern agent calls. MCP rejects private inputs. Agent CLI calls must use
+`--public-only`, which ignores private environment settings.
+
 ## Goal
 
 Refactor the Olive Young reviews package so the CLI and MCP server are thin adapters over one shared operation contract. The project should keep one implementation of product validation, fetch input normalization, auth material resolution, operation execution, redaction, and result envelope construction, while preserving the different UX/protocol behavior required by CLI flags/help and MCP JSON-RPC/tool responses.
@@ -34,7 +39,7 @@ Current known validation before this handoff: `uv run pytest` reported `43 passe
 ### In scope
 
 - Create a shared operation layer for input normalization, operation execution, and pure envelope construction.
-- Move shared auth-source handling out of `cli.py` so CLI and MCP use identical cookie/file/cURL/env behavior.
+- Keep input validation shared and session handling limited to the personal CLI.
 - Centralize shared constants/defaults/ranges/allowed argument names enough to prevent CLI/MCP drift.
 - Update CLI and MCP adapters to import from the shared layer instead of MCP importing from CLI.
 - Update tests to reflect the new module boundaries while preserving existing behavior.
@@ -73,7 +78,7 @@ Current known validation before this handoff: `uv run pytest` reported `43 passe
 - [x] Add/keep tests covering:
   - CLI and MCP normalized fetch input defaults match current behavior.
   - `untilSourceStop`, `all`, and `coverage=expanded-public` validation remains unchanged.
-  - cookie/cookie-file/from-cURL/env auth resolution remains unchanged.
+  - only the personal CLI retains its existing private input behavior.
   - cookie-like values are redacted in CLI and MCP errors/results.
   - MCP unknown argument validation still rejects before fetch.
   - MCP no longer imports from `oliveyoung_reviews.cli`.

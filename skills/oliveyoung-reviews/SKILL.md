@@ -1,6 +1,6 @@
 ---
 name: oliveyoung-reviews
-description: Use when an agent needs to normalize Olive Young product identifiers, fetch or export Olive Young product reviews with the oyreviews CLI, retrieve broader authenticated review coverage with Cookie/cURL session material, or briefly configure the optional MCP server.
+description: Use when an agent needs to normalize Olive Young product identifiers, fetch or export public product reviews with the oyreviews CLI, explain partial coverage, or configure the optional MCP server.
 ---
 
 # Olive Young Reviews
@@ -21,7 +21,7 @@ If the repository is not checked out locally, use `uvx` directly from GitHub:
 
 ```sh
 uvx --from git+https://github.com/sjunepark/oliveyoung.git oyreviews --help
-uvx --from git+https://github.com/sjunepark/oliveyoung.git oyreviews fetch-reviews --goods-number A000000239676 --count 50 --pretty
+uvx --from git+https://github.com/sjunepark/oliveyoung.git oyreviews fetch-reviews --public-only --goods-number A000000239676 --count 50 --pretty
 ```
 
 For a reusable local install:
@@ -42,37 +42,34 @@ oyreviews --help
    ```sh
    uv run oyreviews normalize-product --product-url 'https://www.oliveyoung.co.kr/store/goods/getGoodsDetail.do?goodsNo=A000000239676' --pretty
    ```
-3. Choose the smallest review fetch mode that satisfies the task. For public unauthenticated use, prefer bounded recent fetches with `--count N`; with the default `DATETIME_DESC` sort this returns newest-first reviews and is the most reliable path observed so far:
-   - Bounded recent sample: `uv run oyreviews fetch-reviews --goods-number A000000239676 --count 50 --pretty`
-   - Current-session cursor sweep, not guaranteed all-review export without auth: `uv run oyreviews fetch-reviews --goods-number A000000239676 --until-source-stop --page-size 50 --pretty`
-   - Best-effort public fan-out: `uv run oyreviews fetch-reviews --goods-number A000000239676 --coverage expanded-public --page-size 50 --pretty`
-   - CSV export: `uv run oyreviews fetch-reviews --goods-number A000000239676 --count 200 --format csv --out reviews.csv`
-4. Treat `pageSize=50` as the known-good default. Add `--delay-ms 250` or another modest delay if Olive Young rejects short sequential requests.
+3. Use `--public-only` on every fetch. If the flag is missing, stop and report
+   the outdated CLI. Prefer a bounded sample with `--count N`. The default
+   `DATETIME_DESC` sort gives the newest reviews first.
+   - Bounded recent sample: `uv run oyreviews fetch-reviews --public-only --goods-number A000000239676 --count 50 --pretty`
+   - Cursor sweep up to the source limit: `uv run oyreviews fetch-reviews --public-only --goods-number A000000239676 --until-source-stop --page-size 50 --pretty`
+   - Best-effort public fan-out: `uv run oyreviews fetch-reviews --public-only --goods-number A000000239676 --coverage expanded-public --page-size 50 --pretty`
+   - CSV export: `uv run oyreviews fetch-reviews --public-only --goods-number A000000239676 --count 200 --format csv --out reviews.csv`
+4. Report the returned count, the displayed total if available, the collection
+   mode, and any warnings. Only describe coverage as complete when the response
+   establishes it. A cursor ending alone does not establish completeness.
 
-## Authenticated coverage with user-supplied session material
+## Incomplete results
 
-Public unauthenticated sessions can stop before Olive Young's displayed total when the source returns `loginRequired`. For exact or broader authenticated coverage, provide user-supplied authorized session material non-interactively:
+Stop at `loginRequired` or an access refusal. Report the partial result and
+leave sign-in to the user on Olive Young's website. A browser sign-in does
+not authorize access to session data or guarantee further CLI coverage.
+Do not ask for passwords, cookies, session files or copied requests. Do not
+use browser tools to obtain them. Do not navigate an agent browser directly to the JSON review API.
+If the user wants help with additional reviews, accept a review-only export
+with private data removed.
 
-```sh
-uv run oyreviews fetch-reviews --goods-number A000000239676 --until-source-stop --cookie-file cookies.txt
-uv run oyreviews fetch-reviews --goods-number A000000239676 --until-source-stop --from-curl request.curl
-OLIVEYOUNG_COOKIE='OYSESSIONID=...; other=...' uv run oyreviews fetch-reviews --goods-number A000000239676 --until-source-stop
-```
+Use `result.reviews` for JSON. For CSV, read `result.reviewCount`, pagination,
+coverage when present and the envelope warnings. CSV rows can contain
+nicknames and profile details. Remove private fields before sharing any export.
 
-Agents generally cannot extract Olive Young session cookies or authenticated cURL material from browser tools; browser MCPs commonly block cookie/query-string access by design. Do not ask the user for passwords or credentials, and do not ask the user to log in through an agent-controlled browser so the agent can capture cookies. Instead, give the user this manual instruction:
-
-> Public coverage stopped because Olive Young required login. To collect the rest: in a browser already logged in to Olive Young, open DevTools → Network, scroll the reviews until a `reviews/cursor` request appears, right-click that request → Copy as cURL, save it to a local ignored file such as `request.curl`, and re-run with `--from-curl request.curl`.
-
-Prefer `--from-curl` or `--cookie-file` over `--cookie` so secrets do not appear in command history or transcripts. Do not print, summarize, commit, or persist cookies longer than needed. Do not navigate an agent browser directly to the JSON review API or try cross-origin in-page fetches; those paths can trigger Olive Young abnormal-access blocks.
-
-Before running a large authenticated export, do a small smoke check such as `--count 1 --from-curl request.curl`, then switch to `--until-source-stop`.
-
-## Output and recovery
-
-- Successful fetches return normalized reviews under `result.reviews`, plus pagination, coverage metadata, references, and warnings.
-- Failures return `ok: false` with structured `error.code`, `parameter`, `recoverable`, `retryable`, and `recoveryAction` fields when available.
-- Cookie values are redacted from CLI/MCP output, but still treat local files, environment variables, shell history, and transcripts as sensitive.
-- If output warnings mention incomplete coverage or `loginRequired`, explain the manual `--from-curl` handoff and retry only after the user supplies authorized session material.
+For failures, inspect
+`error.code`, `parameter`, `recoverable`, `retryable` and `recoveryAction`.
+Keep the same access boundary when following recovery advice.
 
 ## Optional MCP server
 
@@ -82,4 +79,4 @@ The MCP server is secondary to the CLI. Use it only when the host specifically n
 uv run oyreviews-mcp
 ```
 
-Register command `uv` with args `run --directory /path/to/oliveyoung oyreviews-mcp`, or run the installed `oyreviews-mcp` executable directly. The MCP tools mirror the CLI's structured envelopes and accept the same auth concepts as `authCookie`, `authCookieFile`, and `authFromCurl`.
+Register command `uv` with args `run --directory /path/to/oliveyoung oyreviews-mcp`, or run the installed `oyreviews-mcp` executable directly. Use only public, non-sensitive inputs. The same stop and reporting rules apply.

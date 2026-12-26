@@ -107,6 +107,89 @@ def _round_percent(part: int, total: Optional[int]) -> Optional[float]:
     return round((part / total) * 100, 2)
 
 
+def _stop_on_refusal(response: ResponseLike, url: str) -> None:
+    if response.status_code in {401, 403, 407, 429, 451}:
+        raise OliveYoungSourceError(
+            f"Olive Young refused this request (HTTP {response.status_code}).",
+            code="access_refused",
+            source_url=url,
+            status=response.status_code,
+            retryable=False,
+            recoverable=False,
+            recovery_hint="Stop here and report any coverage gap. Leave sign-in to the user.",
+        )
+    # An explicit sign-in requirement takes precedence over a general API error.
+    if response.status_code >= 400 and "json" in _header(response.headers, "content-type").lower():
+        try:
+            payload = response.json()
+        except ValueError:
+            return
+        _check_login(payload, url)
+
+
+_ACCESS_STOPS = {"access_refused", "login_required", "non_json_response"}
+
+
+def _login_required(payload: Any) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    data = payload.get("data")
+    return (
+        payload.get("loginRequired") is True
+        or payload.get("status") == "LOGIN_REQUIRED"
+        or (isinstance(data, dict) and data.get("loginRequired") is True)
+    )
+
+
+def _check_login(payload: Any, url: str) -> None:
+    if _login_required(payload):
+        raise OliveYoungSourceError(
+            "Olive Young requires sign-in.",
+            code="login_required",
+            source_url=url,
+            retryable=False,
+            recoverable=False,
+            recovery_hint=AUTH_LOGIN_REQUIRED_RECOVERY_GUIDANCE,
+        )
+
+
+def _coverage(
+    mode: str,
+    returned: int,
+    total: Optional[int],
+    login_required: bool,
+    refused: bool,
+    warnings: List[str],
+) -> Dict[str, Any]:
+    inconsistent = total is not None and returned > total
+    reason = None
+    if login_required:
+        reason = "The source requires sign-in. Public coverage is incomplete."
+    elif refused:
+        reason = "The source refused further access. Coverage is incomplete."
+    elif total is None:
+        reason = "Reported review total was unavailable, so completeness cannot be verified."
+    elif inconsistent:
+        reason = "The returned count exceeds the reported total. Coverage cannot be verified."
+        warnings.append(reason)
+    elif returned < total:
+        reason = (
+            "Primary cursor stopped before matching the reported review total."
+            if mode == "cursor"
+            else "Expanded public endpoint coverage did not match the reported review total."
+        )
+    return {
+        "mode": mode,
+        "reportedTotal": total,
+        "returnedCount": returned,
+        "complete": reason is None,
+        "coveragePercent": None if inconsistent else _round_percent(returned, total),
+        "missingCount": None if total is None or inconsistent else total - returned,
+        "missingReason": reason,
+        "loginRequired": login_required,
+    }
+
+
 def parse_page_data(payload: Any) -> PageData:
     if not isinstance(payload, dict):
         raise ValueError("Olive Young response was not a JSON object.")
@@ -126,7 +209,7 @@ def parse_page_data(payload: Any) -> PageData:
         next_cursor_id=_number_or_none(data.get("nextCursorId")),
         next_cursor_score=_number_or_none(data.get("nextCursorScore")),
         next_cursor_count=_number_or_none(data.get("nextCursorCount")),
-        login_required=data.get("loginRequired") is True,
+        login_required=_login_required(payload),
     )
 
 
@@ -173,6 +256,19 @@ class CurlCffiOliveYoungReviewsClient:
                     recovery_hint="Retry later, lower request volume, or verify the product URL opens in a browser.",
                 ) from exc
 
+            _stop_on_refusal(response, url)
+            if response.status_code < 400 and "json" in _header(response.headers, "content-type").lower():
+                try:
+                    payload = response.json()
+                except ValueError as error:
+                    raise OliveYoungSourceError(
+                        "The initial page did not contain readable JSON.",
+                        code="non_json_response",
+                        source_url=url,
+                        retryable=False,
+                        recovery_hint="Stop here and report the unreadable response.",
+                    ) from error
+                _check_login(payload, url)
             if response.status_code >= 400:
                 raise OliveYoungSourceError(
                     f"Olive Young warmup request returned HTTP {response.status_code}.",
@@ -180,7 +276,7 @@ class CurlCffiOliveYoungReviewsClient:
                     source_url=url,
                     status=response.status_code,
                     content_type=_header(response.headers, "content-type"),
-                    retryable=response.status_code >= 500 or response.status_code == 429,
+                    retryable=response.status_code >= 500,
                     recovery_hint="Retry later, lower request volume, or verify the product URL opens in a browser.",
                 )
         self.warmed_up = True
@@ -199,6 +295,7 @@ class CurlCffiOliveYoungReviewsClient:
                 recovery_hint="Retry later, add --delay-ms, or lower request volume if the source is throttling.",
             ) from exc
 
+        _stop_on_refusal(response, url)
         content_type = _header(response.headers, "content-type")
         if response.status_code >= 400:
             raise OliveYoungSourceError(
@@ -207,7 +304,7 @@ class CurlCffiOliveYoungReviewsClient:
                 source_url=url,
                 status=response.status_code,
                 content_type=content_type,
-                retryable=response.status_code >= 500 or response.status_code == 429,
+                retryable=response.status_code >= 500,
                 recovery_hint="Retry later, add --delay-ms, or lower request volume if the source is throttling.",
             )
         if "application/json" not in content_type.lower():
@@ -217,11 +314,11 @@ class CurlCffiOliveYoungReviewsClient:
                 source_url=url,
                 status=response.status_code,
                 content_type=content_type,
-                retryable=True,
-                recovery_hint="Retry later or inspect whether Olive Young changed this API response.",
+                retryable=False,
+                recovery_hint="Stop here. Report that the source did not return JSON.",
             )
         try:
-            return response.json()
+            payload = response.json()
         except Exception as exc:
             raise OliveYoungSourceError(
                 "Olive Young response could not be parsed as JSON.",
@@ -232,6 +329,9 @@ class CurlCffiOliveYoungReviewsClient:
                 retryable=True,
                 recovery_hint="Retry the request; if it repeats, inspect the source response shape.",
             ) from exc
+
+        _check_login(payload, url)
+        return payload
 
     def fetch_page(
         self,
@@ -283,6 +383,7 @@ class CurlCffiOliveYoungReviewsClient:
                 retryable=True,
                 recovery_hint="Retry later, add --delay-ms, or lower request volume if the source is throttling.",
             ) from exc
+        _stop_on_refusal(response, self.api_url)
         content_type = _header(response.headers, "content-type")
         if "application/json" not in content_type.lower():
             raise OliveYoungSourceError(
@@ -291,11 +392,8 @@ class CurlCffiOliveYoungReviewsClient:
                 source_url=self.api_url,
                 status=response.status_code,
                 content_type=content_type,
-                retryable=True,
-                recovery_hint=(
-                    "Retry with a delay between pages or lower request volume. "
-                    "If this persists, the source may be rejecting this client session."
-                ),
+                retryable=False,
+                recovery_hint="Stop here. Report that no review data was returned.",
             )
 
         if response.status_code >= 400:
@@ -305,7 +403,7 @@ class CurlCffiOliveYoungReviewsClient:
                 source_url=self.api_url,
                 status=response.status_code,
                 content_type=content_type,
-                retryable=response.status_code >= 500 or response.status_code == 429,
+                retryable=response.status_code >= 500,
                 recovery_hint="Retry later, add --delay-ms, or lower request volume if the source is throttling.",
             )
 
@@ -322,6 +420,12 @@ class CurlCffiOliveYoungReviewsClient:
                 recovery_hint="Retry the request; if it repeats, inspect the source response shape.",
             ) from exc
 
+        # A successful sign-in-gated page may still contain public rows.
+        # Keep those rows, but stop even when the response offers another cursor.
+        if isinstance(payload, dict) and (
+            payload.get("status") not in (None, "SUCCESS") or not isinstance(payload.get("data"), dict)
+        ):
+            _check_login(payload, self.api_url)
         try:
             return parse_page_data(payload)
         except ValueError as exc:
@@ -360,44 +464,6 @@ class CurlCffiOliveYoungReviewsClient:
             f"{AUTH_LOGIN_REQUIRED_RECOVERY_GUIDANCE}"
         )
 
-    def _cursor_coverage_metadata(
-        self,
-        *,
-        goods_number: str,
-        returned_count: int,
-        login_required: bool,
-        warnings: List[str],
-    ) -> Dict[str, Any]:
-        reported_total: Optional[int] = None
-        try:
-            reported_total = self.fetch_reported_review_total(goods_number)
-        except OliveYoungSourceError as error:
-            warnings.append(f"Could not fetch Olive Young reported review total for coverage metadata: {error}")
-
-        missing_count = max(reported_total - returned_count, 0) if reported_total is not None else None
-        complete = reported_total is not None and returned_count >= reported_total
-        missing_reason = None
-        if not complete:
-            if login_required and self.auth_cookie:
-                missing_reason = "Authenticated source still reported loginRequired."
-            elif login_required:
-                missing_reason = "Unauthenticated source gate; loginRequired stopped the cursor before the reported total."
-            elif reported_total is None:
-                missing_reason = "Reported review total was unavailable, so completeness cannot be verified."
-            else:
-                missing_reason = "Primary cursor stopped before matching the reported review total."
-
-        return {
-            "mode": "cursor",
-            "reportedTotal": reported_total,
-            "returnedCount": returned_count,
-            "complete": complete,
-            "coveragePercent": _round_percent(returned_count, reported_total),
-            "missingCount": missing_count,
-            "missingReason": missing_reason,
-            "loginRequired": login_required,
-        }
-
     def _fetch_cursor_chain(
         self,
         *,
@@ -419,16 +485,26 @@ class CurlCffiOliveYoungReviewsClient:
         cursor = Cursor()
         has_next = False
         login_required = False
+        refused = False
 
         while count is None or len(reviews) < count:
-            page = self.fetch_page(
-                goods_number=goods_number,
-                cursor=cursor,
-                page_size=page_size,
-                sort_type=sort_type,
-                review_type=review_type,
-                filters=filters,
-            )
+            try:
+                page = self.fetch_page(
+                    goods_number=goods_number,
+                    cursor=cursor,
+                    page_size=page_size,
+                    sort_type=sort_type,
+                    review_type=review_type,
+                    filters=filters,
+                )
+            except OliveYoungSourceError as error:
+                if not reviews or error.code not in _ACCESS_STOPS:
+                    raise
+                warnings.append(str(error))
+                login_required = error.code == "login_required"
+                refused = not login_required
+                has_next, cursor = False, Cursor()
+                break
             page_count += 1
             has_next = page.has_next
 
@@ -451,6 +527,10 @@ class CurlCffiOliveYoungReviewsClient:
                 if count is not None and len(reviews) >= count:
                     break
 
+            if login_required:
+                has_next = False
+                cursor = Cursor()
+                break
             cursor = Cursor(
                 id=page.next_cursor_id,
                 score=page.next_cursor_score,
@@ -475,6 +555,7 @@ class CurlCffiOliveYoungReviewsClient:
                 "nextCursorCount": cursor.count,
                 "duplicateCount": duplicate_count,
                 "loginRequired": login_required,
+                **({"accessRefused": True} if refused else {}),
             },
             "metadata": {
                 "source": "oliveyoung-review-cursor-api",
@@ -604,11 +685,15 @@ class CurlCffiOliveYoungReviewsClient:
         try:
             reported_total = self.fetch_reported_review_total(goods_number)
         except OliveYoungSourceError as error:
+            if error.code in _ACCESS_STOPS:
+                raise
             warnings.append(f"Could not fetch Olive Young reported review total for coverage metadata: {error}")
 
         try:
             option_counts = self.fetch_review_option_counts(goods_number)
         except OliveYoungSourceError as error:
+            if error.code in _ACCESS_STOPS:
+                raise
             warnings.append(f"Could not fetch Olive Young option review counts; expanded public coverage will be limited: {error}")
 
         partitions = self._expanded_public_partitions(
@@ -624,22 +709,33 @@ class CurlCffiOliveYoungReviewsClient:
         duplicate_count = 0
         page_count = 0
         login_required_seen = False
+        refused = False
         partition_summaries: List[Dict[str, Any]] = []
 
         for partition in partitions:
-            chain = self._fetch_cursor_chain(
-                goods_number=goods_number,
-                count=None,
-                page_size=page_size,
-                sort_type=partition.sort_type,
-                review_type=partition.review_type,
-                delay_ms=delay_ms,
-                include_raw=include_raw,
-                filters=partition.filters,
-            )
-            page_count += int(chain.get("pagination", {}).get("pageCount") or 0)
-            if chain.get("pagination", {}).get("loginRequired") is True:
-                login_required_seen = True
+            try:
+                chain = self._fetch_cursor_chain(
+                    goods_number=goods_number,
+                    count=None,
+                    page_size=page_size,
+                    sort_type=partition.sort_type,
+                    review_type=partition.review_type,
+                    delay_ms=delay_ms,
+                    include_raw=include_raw,
+                    filters=partition.filters,
+                )
+            except OliveYoungSourceError as error:
+                if not reviews or error.code not in _ACCESS_STOPS:
+                    raise
+                warnings.append(str(error))
+                login_required_seen = error.code == "login_required"
+                refused = not login_required_seen
+                break
+            pagination = chain["pagination"]
+            page_count += pagination["pageCount"]
+            duplicate_count += pagination["duplicateCount"]
+            login_required_seen = pagination["loginRequired"]
+            refused = pagination.get("accessRefused", False)
             for warning in chain.get("warnings", []):
                 if warning not in warnings:
                     warnings.append(warning)
@@ -674,37 +770,16 @@ class CurlCffiOliveYoungReviewsClient:
                 }
             )
 
-            if reported_total is not None and len(reviews) >= reported_total:
+            if refused or login_required_seen or (reported_total is not None and len(reviews) >= reported_total):
                 break
 
         returned_count = len(reviews)
-        missing_count = max(reported_total - returned_count, 0) if reported_total is not None else None
-        complete = reported_total is not None and returned_count >= reported_total
-        missing_reason = None
-        if not complete:
-            if login_required_seen:
-                missing_reason = "Unauthenticated source gate; provide authorized session material for exact coverage."
-            elif reported_total is None:
-                missing_reason = "Reported review total was unavailable, so completeness cannot be verified."
-            else:
-                missing_reason = "Expanded public endpoint coverage did not match the reported review total."
-
-        coverage = {
-            "mode": "expanded-public",
-            "reportedTotal": reported_total,
-            "returnedCount": returned_count,
-            "complete": complete,
-            "coveragePercent": _round_percent(returned_count, reported_total),
-            "missingCount": missing_count,
-            "missingReason": missing_reason,
-            "partitionCount": len(partition_summaries),
-            "loginRequired": login_required_seen,
-        }
-        if not complete:
-            warnings.append(
-                "Expanded public coverage is best-effort and did not verify complete coverage. "
-                f"{AUTH_LOGIN_REQUIRED_RECOVERY_GUIDANCE}"
-            )
+        coverage = _coverage(
+            "expanded-public", returned_count, reported_total, login_required_seen, refused, warnings
+        )
+        coverage["partitionCount"] = len(partition_summaries)
+        if not coverage["complete"] and not warnings:
+            warnings.append(coverage["missingReason"])
 
         result: Dict[str, Any] = {
             "goodsNumber": goods_number,
@@ -719,6 +794,7 @@ class CurlCffiOliveYoungReviewsClient:
                 "nextCursorCount": None,
                 "duplicateCount": duplicate_count,
                 "loginRequired": login_required_seen,
+                **({"accessRefused": True} if refused else {}),
             },
             "coverage": coverage,
             "coveragePartitions": partition_summaries,
@@ -780,11 +856,24 @@ class CurlCffiOliveYoungReviewsClient:
             delay_ms=delay_ms,
             include_raw=include_raw,
         )
-        if count is None:
-            result["coverage"] = self._cursor_coverage_metadata(
-                goods_number=goods_number,
-                returned_count=len(result.get("reviews", [])),
-                login_required=result.get("pagination", {}).get("loginRequired") is True,
-                warnings=result["warnings"],
+        pagination = result["pagination"]
+        login_required = pagination["loginRequired"]
+        refused = pagination.get("accessRefused", False)
+        if count is None or login_required or refused:
+            total = None
+            if not login_required and not refused:
+                try:
+                    total = self.fetch_reported_review_total(goods_number)
+                except OliveYoungSourceError as error:
+                    # A missing optional total must not discard the public rows.
+                    result["warnings"].append(f"Review total unavailable. {error}")
+                    if error.code == "login_required":
+                        login_required = pagination["loginRequired"] = True
+                    elif error.code == "access_refused":
+                        refused = pagination["accessRefused"] = True
+            if login_required or refused:
+                pagination.update(hasNext=False, nextCursorId=None, nextCursorScore=None, nextCursorCount=None)
+            result["coverage"] = _coverage(
+                "cursor", len(result["reviews"]), total, login_required, refused, result["warnings"]
             )
         return result

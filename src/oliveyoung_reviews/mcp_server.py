@@ -84,7 +84,7 @@ def tool_definitions() -> List[Dict[str, Any]]:
                 "which is the recommended stable public path with the default newest-first DATETIME_DESC sort. "
                 "Use untilSourceStop to follow the current session until Olive Young stops it, or coverage=expanded-public "
                 "for best-effort public fan-out with explicit completeness reporting. Full all-review export is not "
-                "guaranteed without auth; use user-supplied authorized session material when exact authenticated coverage is required. "
+                "guaranteed. MCP uses public data only. "
                 f"{AUTH_AGENT_AUTH_LIMITATION_GUIDANCE}"
             ),
             "inputSchema": {
@@ -103,7 +103,7 @@ def tool_definitions() -> List[Dict[str, Any]]:
                     "untilSourceStop": {
                         "type": "boolean",
                         "default": False,
-                        "description": "Follow the primary cursor until Olive Young stops the current session. This is not guaranteed to match the displayed total without auth.",
+                        "description": "Follow the primary cursor until Olive Young stops the current session. The result may be smaller than the displayed total.",
                     },
                     "all": {
                         "type": "boolean",
@@ -114,7 +114,7 @@ def tool_definitions() -> List[Dict[str, Any]]:
                         "type": "string",
                         "enum": [COVERAGE_CURSOR, COVERAGE_EXPANDED_PUBLIC],
                         "default": COVERAGE_CURSOR,
-                        "description": "cursor uses the primary cursor API. expanded-public fans out across public filters and reports completeness; it is best-effort, not authenticated exact coverage.",
+                        "description": "cursor uses the primary cursor API. expanded-public fans out across public filters and reports completeness; it stops at the first sign-in requirement.",
                     },
                     "pageSize": _json_schema_integer(
                         "Cursor page size. 50 is empirically verified for public recent-N cursor fetches; larger values should be revalidated.",
@@ -133,7 +133,7 @@ def tool_definitions() -> List[Dict[str, Any]]:
                         "description": "Olive Young review filter. ALL is the default primary-cursor setting; expanded-public also uses observed source review-type variants.",
                     },
                     "delayMs": _json_schema_integer(
-                        "Optional delay between cursor pages. Use this if the source rejects short sequential requests.",
+                        "Optional delay between cursor pages. Stop if the source refuses access.",
                         DELAY_MS_MIN,
                         DELAY_MS_MAX,
                         DEFAULT_DELAY_MS,
@@ -143,16 +143,6 @@ def tool_definitions() -> List[Dict[str, Any]]:
                         "default": False,
                         "description": "Include raw Olive Young source review objects alongside normalized rows.",
                     },
-                    "authCookie": _json_schema_string(
-                        "Raw Cookie header from an authorized logged-in Olive Young session. "
-                        f"{AUTH_AGENT_AUTH_LIMITATION_GUIDANCE} Redacted from tool output."
-                    ),
-                    "authCookieFile": _json_schema_string(
-                        "Path to a user-supplied file containing a raw Cookie header. Preferred when a human or CI secret store manages the secret; redacted from tool output when resolved."
-                    ),
-                    "authFromCurl": _json_schema_string(
-                        "Path to a user-supplied authenticated cURL request copied from browser DevTools/Network; the tool extracts its Cookie header and redacts it from output."
-                    ),
                 },
                 "additionalProperties": False,
             },
@@ -234,7 +224,7 @@ def call_tool(name: str, arguments: Any) -> Dict[str, Any]:
             return _tool_result(envelope)
 
         input_data = _ensure_arguments(name, arguments, FETCH_ALLOWED_ARGUMENTS)
-        operation_input = operations.normalize_fetch_reviews_input(input_data)
+        operation_input = operations.normalize_fetch_reviews_input(input_data, public_only=True)
         result = operations.fetch_reviews_operation(operation_input)
         envelope = operations.success_envelope(command, operation_input, result, source="mcp")
         return _tool_result(envelope)

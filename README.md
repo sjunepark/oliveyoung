@@ -32,53 +32,48 @@ uv run oyreviews normalize-product --product-url 'https://www.oliveyoung.co.kr/s
 Fetch the most recent reviews as JSON on stdout. This bounded `--count N` mode, using the default newest-first `DATETIME_DESC` sort and page size 50, is the recommended stable public path:
 
 ```sh
-uv run oyreviews fetch-reviews --goods-number A000000239676 --count 50 --pretty
+uv run oyreviews fetch-reviews --public-only --goods-number A000000239676 --count 50 --pretty
 ```
 
 Follow the primary cursor until Olive Young stops the current session. This is intentionally named `--until-source-stop` instead of “all”: public unauthenticated sessions can stop before the displayed total review count when the source returns `loginRequired`.
 
 ```sh
-uv run oyreviews fetch-reviews --goods-number A000000239676 --until-source-stop --page-size 50 --pretty
+uv run oyreviews fetch-reviews --public-only --goods-number A000000239676 --until-source-stop --page-size 50 --pretty
 ```
 
-For public-only agents that need the broadest available coverage without auth, use expanded public coverage. This fans out across observed public filters/options, deduplicates by `reviewId`, and reports whether the returned reviews match Olive Young's reported total. It is best-effort and may still be incomplete:
+For a broader sample within the same public limits, use expanded public coverage. This fans out across observed public filters/options, deduplicates by `reviewId`, and reports whether the returned reviews match Olive Young's reported total. It is best-effort and may still be incomplete:
 
 ```sh
-uv run oyreviews fetch-reviews --goods-number A000000239676 --coverage expanded-public --page-size 50 --pretty
+uv run oyreviews fetch-reviews --public-only --goods-number A000000239676 --coverage expanded-public --page-size 50 --pretty
 ```
 
-If you need exact authenticated coverage, provide user-supplied authorized session material non-interactively. The cookie is sent on warmup and review API requests and is redacted from CLI/MCP output.
-
-Agents generally cannot extract Olive Young session cookies or authenticated cURL material from browser tools; browser MCPs commonly block cookie/query-string access by design. Do not send passwords to an agent and do not ask an agent to log in and capture cookies. Instead, have the user manually save an authenticated `reviews/cursor` request from their own browser DevTools: open DevTools → Network while logged in, scroll reviews until a `reviews/cursor` request appears, right-click it, copy as cURL, save it to a local ignored file such as `request.curl`, then run with `--from-curl request.curl`. Treat cookies as secrets: prefer a short-lived local file with `--cookie-file` or `--from-curl`, do not print them into transcripts/logs, and do not commit them.
-
-```sh
-uv run oyreviews fetch-reviews --goods-number A000000239676 --until-source-stop --page-size 50 --cookie 'OYSESSIONID=...; other=...'
-# or from a user-managed secret file
-uv run oyreviews fetch-reviews --goods-number A000000239676 --until-source-stop --cookie-file cookies.txt
-# or from a user-supplied copied authenticated cURL request containing a Cookie header
-uv run oyreviews fetch-reviews --goods-number A000000239676 --until-source-stop --from-curl request.curl
-# or from the environment
-OLIVEYOUNG_COOKIE='OYSESSIONID=...; other=...' uv run oyreviews fetch-reviews --goods-number A000000239676 --until-source-stop
-```
-
-Before a large authenticated export, run a small `--count 1` check; then use `--until-source-stop` for the current authorized cursor session and add `--delay-ms` if Olive Young rejects short sequential requests. Do not navigate an agent browser directly to the JSON review API or try cross-origin in-page fetches; those paths can trigger Olive Young abnormal-access blocks.
+Agents must use `--public-only`. This ignores private environment settings
+and rejects session inputs. If the source reports `loginRequired` or refuses
+access, stop and describe the coverage gap.
+Sign in directly on the site for further reading. A browser sign-in does
+not extend a CLI run. Never share passwords, cookies, copied requests or
+session files with an agent. For further analysis, share only an export of
+the reviews with personal details removed.
 
 Fetch 500 reviews with the empirically verified default page size of 50:
 
 ```sh
-uv run oyreviews fetch-reviews --goods-number A000000239676 --count 500 --page-size 50 --pretty
+uv run oyreviews fetch-reviews --public-only --goods-number A000000239676 --count 500 --page-size 50 --pretty
 ```
 
 Write Excel-friendly UTF-8-BOM CSV while keeping stdout as a JSON status envelope:
 
 ```sh
-uv run oyreviews fetch-reviews --goods-number A000000239676 --count 200 --format csv --out reviews.csv
+uv run oyreviews fetch-reviews --public-only --goods-number A000000239676 --count 200 --format csv --out reviews.csv
 ```
 
-Use an optional delay if Olive Young rejects short sequential systematic requests:
+The CSV status keeps pagination and available coverage metadata. The CSV
+can include nicknames and profile details. Remove private fields before sharing.
+
+Use an optional delay between permitted pages. Stop if the source refuses access.
 
 ```sh
-uv run oyreviews fetch-reviews --goods-number A000000239676 --count 500 --delay-ms 250 --pretty
+uv run oyreviews fetch-reviews --public-only --goods-number A000000239676 --count 500 --delay-ms 250 --pretty
 ```
 
 ## MCP server
@@ -92,7 +87,7 @@ uv run oyreviews-mcp
 Register it in an MCP client with command `uv` and args `run --directory /path/to/oliveyoung oyreviews-mcp` (or run the installed `oyreviews-mcp` executable directly). The server provides two read-only tools:
 
 - `oliveyoung_normalize_product` — validate `goodsNumber` or extract it from `productUrl` without network access.
-- `oliveyoung_fetch_reviews` — fetch normalized review rows from Olive Young. It accepts `count` for bounded cursor fetches, `untilSourceStop` to follow the current session until the source stops, `coverage: "expanded-public"` for best-effort public fan-out with completeness metadata, and optional user-supplied auth inputs (`authCookie`, `authCookieFile`, `authFromCurl`) for authorized authenticated sessions; cookie values are redacted from results. The CLI remains the primary API; use the MCP server when an agent host specifically needs a stdio MCP tool.
+- `oliveyoung_fetch_reviews` — fetch normalized review rows from Olive Young. It accepts `count` for bounded cursor fetches, `untilSourceStop` to follow the current session until the source stops, `coverage: "expanded-public"` for best-effort public fan-out with completeness metadata. MCP rejects session inputs and ignores private environment settings. The CLI remains the primary API; use the MCP server when an agent host specifically needs a stdio MCP tool.
 
 MCP tool results mirror the CLI JSON envelope in `structuredContent` and as JSON text content. Validation failures are returned as tool errors with the same structured recovery fields used by the CLI.
 
@@ -142,6 +137,6 @@ Elastic License 2.0. See [LICENSE.md](LICENSE.md).
 - For public unauthenticated usage, prefer bounded recent fetches with `--count N`; with the default `DATETIME_DESC` sort, this returns newest-first reviews and is the most reliable path observed so far.
 - Use `--until-source-stop` when you want every review exposed to the current session's primary cursor chain; it cannot be combined with `--count` because `--count` is an explicit maximum. This is not a guaranteed all-review export without auth. `--all` is retained only as a deprecated alias.
 - Page size is source-sensitive. Testing showed `--page-size 50` reached 500 reviews cleanly for `A000000239676`, `20` stopped at 200, and `100` returned no reviews in the smoke script.
-- For `A000000239676`, Olive Young reported 2,112 total reviews through its product stats/options APIs, while the unauthenticated cursor endpoint returned 10 pages of 50 and then `loginRequired`. The official review web component uses the same cursor endpoint and stops loading more once `loginRequired` is set, so this is a source session gate rather than a local pagination-loop bug. `--coverage expanded-public` can improve public coverage by combining observed public filters/options, but it reports completeness and does not guarantee exact all-review export.
+- All modes stop at the first sign-in requirement, even if a page suggests another cursor. Counts alone cannot establish completeness after that signal.
 - `DATETIME_DESC` and `ALL` are the default primary-cursor settings. Expanded public coverage also uses observed public `sortType`/`reviewType` variants to improve deduplicated coverage.
 - Check Olive Young's terms, robots guidance, rate limits, and compliance requirements before scaling collection.

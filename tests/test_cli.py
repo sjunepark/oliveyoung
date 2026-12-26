@@ -21,7 +21,7 @@ def test_prints_root_help():
 
     assert result.returncode == 0
     assert "Olive Young Reviews CLI" in result.stdout
-    assert "Agents generally cannot extract Olive Young session cookies" in result.stdout
+    assert "Never request, extract or share cookies" in result.stdout
     assert result.stderr == ""
 
 
@@ -91,8 +91,8 @@ def test_command_help_mentions_source_stop_coverage_auth_and_page_size_default()
     result = run_cli(["fetch-reviews", "--help"])
 
     assert result.returncode == 0
-    assert "oyreviews fetch-reviews --goods-number A000000239676 --until-source-stop" in result.stdout
-    assert "oyreviews fetch-reviews --goods-number A000000239676 --coverage expanded-public" in result.stdout
+    assert "oyreviews fetch-reviews --public-only --goods-number A000000239676 --until-source-stop" in result.stdout
+    assert "oyreviews fetch-reviews --public-only --goods-number A000000239676 --coverage expanded-public" in result.stdout
     assert "--page-size <n>" in result.stdout
     assert "--all" in result.stdout
     assert "Deprecated alias" in result.stdout
@@ -102,12 +102,13 @@ def test_command_help_mentions_source_stop_coverage_auth_and_page_size_default()
     assert "--from-curl <path>" in result.stdout
     assert "Auth workflow for agents" in result.stdout
     assert "Do not ask for passwords" in result.stdout
-    assert "--from-curl or --cookie-file" in result.stdout
+    assert "Leave sign-in to the user" in result.stdout
+    assert "DevTools" not in result.stdout
     assert "default 50" in result.stdout
     assert "bounded newest-first fetches with --count N are the recommended stable path" in result.stdout
     assert "full all-review export" in result.stdout
     assert "Maximum deduplicated recent reviews" in result.stdout
-    assert "Use this if the server rejects short sequential systematic requests" in result.stdout
+    assert "Stop if the source refuses access" in result.stdout
     assert "Do not navigate an agent browser directly to the JSON review API" in result.stdout
 
 
@@ -384,3 +385,38 @@ def test_cookie_is_passed_to_client_and_redacted_from_success_input(monkeypatch,
     parsed = json.loads(output)
     assert parsed["input"]["authCookie"] == "<redacted>"
     assert "secret" not in output
+
+
+def test_public_only_skips_private_settings_and_rejects_conflicting_flags(monkeypatch, capsys):
+    def no_private_inputs(*args):
+        raise AssertionError("public calls may not resolve session inputs")
+
+    monkeypatch.setenv("OLIVEYOUNG_COOKIE", "synthetic-private-value")
+    monkeypatch.setattr(operations_module, "resolve_auth_cookie", no_private_inputs)
+    monkeypatch.setattr(operations_module, "fetch_reviews_operation", lambda data: {"reviews": []})
+    args = ["fetch-reviews", "--public-only", "--goods-number", "A000000239676"]
+    assert cli_module.run(args) == 0
+    envelope = json.loads(capsys.readouterr().out)
+    assert "authCookie" not in envelope["input"]
+    for flag in ("--cookie", "--cookie-file", "--from-curl"):
+        assert cli_module.run([*args, flag, "synthetic-private-value"]) == 2
+        text = capsys.readouterr().out
+        assert "synthetic-private-value" not in text
+        assert json.loads(text)["error"]["code"] == "invalid_request"
+
+
+def test_unsupported_equals_flag_does_not_echo_its_value(capsys):
+    code = cli_module.run(["fetch-reviews", "--public-only", "--cookie=synthetic-private-value"])
+    assert code == 2 and "synthetic-private-value" not in capsys.readouterr().out
+
+
+def test_csv_status_keeps_coverage_without_repeating_the_reviews(tmp_path):
+    result = {
+        "goodsNumber": "A000000239676", "reviews": [{"reviewId": 1}],
+        "pagination": {"returnedCount": 1, "loginRequired": True},
+        "coverage": {"mode": "cursor", "complete": False},
+    }
+    status, _ = cli_module.write_output_file(result, {"format": "csv", "out": str(tmp_path / "reviews.csv")})
+    assert status["coverage"] == result["coverage"]
+    assert status["pagination"] == result["pagination"]
+    assert status["reviewCount"] == 1 and "reviews" not in status

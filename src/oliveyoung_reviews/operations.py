@@ -94,7 +94,15 @@ def normalize_product_input(input_data: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def normalize_fetch_reviews_input(input_data: Dict[str, Any]) -> Dict[str, Any]:
+def normalize_fetch_reviews_input(input_data: Dict[str, Any], *, public_only: bool = False) -> Dict[str, Any]:
+    if public_only and {"authCookie", "authCookieFile", "authFromCurl"}.intersection(input_data):
+        raise ValidationError(
+            "Public requests cannot include session inputs.",
+            code="invalid_request",
+            operation_name=FETCH_REVIEWS_COMMAND,
+            recovery_hint="Remove private inputs and request only public data.",
+            recovery_action=command_recovery(FETCH_REVIEWS_COMMAND),
+        )
     validate_bool(FETCH_REVIEWS_COMMAND, input_data, "all")
     validate_bool(FETCH_REVIEWS_COMMAND, input_data, "untilSourceStop")
     validate_bool(FETCH_REVIEWS_COMMAND, input_data, "includeRaw")
@@ -150,7 +158,7 @@ def normalize_fetch_reviews_input(input_data: Dict[str, Any]) -> Dict[str, Any]:
         goods_number=input_data.get("goodsNumber"),
         product_url=input_data.get("productUrl"),
     )
-    auth_cookie = resolve_auth_cookie(input_data)
+    auth_cookie = None if public_only else resolve_auth_cookie(input_data)
 
     result = {
         "goodsNumber": product.goods_number,

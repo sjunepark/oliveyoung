@@ -35,13 +35,9 @@ def test_mcp_lists_read_only_tools_with_strict_input_schemas():
     assert fetch_properties["untilSourceStop"]["type"] == "boolean"
     assert fetch_properties["all"]["type"] == "boolean"
     assert fetch_properties["coverage"]["enum"] == ["cursor", "expanded-public"]
-    assert "authCookie" in fetch_properties
-    assert "Agents generally cannot extract" in fetch_properties["authCookie"]["description"]
-    assert "authCookieFile" in fetch_properties
-    assert "human or CI secret store" in fetch_properties["authCookieFile"]["description"]
-    assert "authFromCurl" in fetch_properties
-    assert "DevTools/Network" in fetch_properties["authFromCurl"]["description"]
-    assert "browser MCPs commonly block" in by_name["oliveyoung_fetch_reviews"]["description"]
+    for field in ("authCookie", "authCookieFile", "authFromCurl"):
+        assert field not in fetch_properties
+    assert "Leave sign-in to the user" in by_name["oliveyoung_fetch_reviews"]["description"]
     assert by_name["oliveyoung_fetch_reviews"]["annotations"] == {
         "title": "Fetch Olive Young product reviews",
         "readOnlyHint": True,
@@ -343,7 +339,6 @@ def test_mcp_rejects_invalid_fetch_option_primitive_types_before_fetch(monkeypat
         ({"sortType": None}, "sortType", None),
         ({"reviewType": False}, "reviewType", False),
         ({"reviewType": None}, "reviewType", None),
-        ({"authCookie": None}, "authCookie", None),
     ]
     for extra_arguments, parameter, actual in cases:
         response = mcp_server.handle_request(
@@ -381,3 +376,29 @@ def test_mcp_stdio_writes_one_json_response_per_request():
     parsed = json.loads(stdout.getvalue())
     assert parsed["id"] == 6
     assert parsed["result"]["tools"][0]["name"] == "oliveyoung_normalize_product"
+
+
+def test_mcp_is_always_public_and_never_loads_private_inputs(monkeypatch):
+    def no_private_inputs(*args):
+        raise AssertionError("MCP must not resolve session inputs")
+
+    monkeypatch.setenv("OLIVEYOUNG_COOKIE", "synthetic-private-value")
+    monkeypatch.setattr(operations_module, "resolve_auth_cookie", no_private_inputs)
+    monkeypatch.setattr(operations_module, "fetch_reviews_operation", lambda data: {"reviews": []})
+    args = {"goodsNumber": "A000000239676"}
+    envelope = mcp_server.call_tool(mcp_server.FETCH_TOOL, args)["structuredContent"]
+    assert envelope["ok"] and "authCookie" not in envelope["input"]
+    for field in ("authCookie", "authCookieFile", "authFromCurl"):
+        result = mcp_server.call_tool(mcp_server.FETCH_TOOL, {**args, field: "synthetic-private-value"})
+        assert result["isError"]
+        assert result["structuredContent"]["error"]["code"] == "unknown_parameter"
+        assert "synthetic-private-value" not in json.dumps(result)
+
+
+def test_product_urls_do_not_echo_private_query_parameters():
+    for url in [
+        "https://www.oliveyoung.co.kr/store/goods/getGoodsDetail.do?goodsNo=A000000239676&extra=private-value",
+        "https://www.oliveyoung.co.kr/store/goods/getGoodsDetail.do?extra=private-value",
+    ]:
+        result = mcp_server.call_tool(mcp_server.NORMALIZE_TOOL, {"productUrl": url})
+        assert "private-value" not in json.dumps(result)
