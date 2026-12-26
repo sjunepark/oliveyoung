@@ -18,10 +18,10 @@ Usage:
   oyreviews --help
   oyreviews normalize-product --goods-number A000000239676 [--pretty]
   oyreviews normalize-product --product-url <url> [--pretty]
-  oyreviews fetch-reviews --goods-number A000000239676 [--count 50] [--page-size 50] [--pretty]
-  oyreviews fetch-reviews --goods-number A000000239676 --until-source-stop [--page-size 50] [--cookie-file cookies.txt]
-  oyreviews fetch-reviews --goods-number A000000239676 --coverage expanded-public [--page-size 50]
-  oyreviews fetch-reviews --product-url <url> --format csv --out reviews.csv
+  oyreviews fetch-reviews --public-only --goods-number A000000239676 [--count 50] [--page-size 50] [--pretty]
+  oyreviews fetch-reviews --public-only --goods-number A000000239676 --until-source-stop [--page-size 50]
+  oyreviews fetch-reviews --public-only --goods-number A000000239676 --coverage expanded-public [--page-size 50]
+  oyreviews fetch-reviews --public-only --product-url <url> --format csv --out reviews.csv
 
 Commands:
   normalize-product   Validate a goods number or extract it from a strict Olive Young product URL without network access.
@@ -35,8 +35,8 @@ Output:
   Use --pretty for indented JSON. Use --format csv with --out to write Excel-friendly UTF-8-BOM CSV.
 
 Cautions:
-  Full all-review export is not guaranteed from public unauthenticated sessions: the review endpoint is session-gated and may stop before the displayed total review count. The most reliable public path is a bounded recent fetch, such as --count 50 or --count 500 with the default newest-first DATETIME_DESC sort and --page-size 50. Use user-supplied authorized session material through --cookie, --cookie-file, --from-curl, or OLIVEYOUNG_COOKIE when exact authenticated coverage is required.
-  {AUTH_AGENT_AUTH_LIMITATION_GUIDANCE}
+  Full all-review export is not guaranteed from public unauthenticated sessions: the review endpoint is session-gated and may stop before the displayed total review count. The most reliable public path is a bounded recent fetch, such as --count 50 or --count 500 with the default newest-first DATETIME_DESC sort and --page-size 50.
+  Agents must use --public-only. {AUTH_AGENT_AUTH_LIMITATION_GUIDANCE}
 """
 
 NORMALIZE_HELP = f"""Normalize Olive Young product id
@@ -59,29 +59,30 @@ Result:
 
 FETCH_HELP = f"""Fetch Olive Young product reviews
 
-Use curl-cffi Chrome impersonation, warm up an Olive Young session, call the mobile cursor review JSON API, deduplicate by reviewId, and return normalized review rows. For public unauthenticated use, bounded newest-first fetches with --count N are the recommended stable path; full all-review export is source-gated and not guaranteed without auth.
+Use curl-cffi Chrome impersonation, warm up an Olive Young session, call the mobile cursor review JSON API, deduplicate by reviewId, and return normalized review rows. For public unauthenticated use, bounded newest-first fetches with --count N are the recommended stable path; full all-review export is source-gated and not guaranteed.
 
 Usage:
-  oyreviews fetch-reviews --goods-number A000000239676 --count 50 [--page-size 50]
-  oyreviews fetch-reviews --goods-number A000000239676 --until-source-stop [--page-size 50] [--cookie '<Cookie header>']
-  oyreviews fetch-reviews --goods-number A000000239676 --coverage expanded-public [--page-size 50]
-  oyreviews fetch-reviews --product-url '{PRODUCT_URL_EXAMPLE}' --format csv --out reviews.csv
+  oyreviews fetch-reviews --public-only --goods-number A000000239676 --count 50 [--page-size 50]
+  oyreviews fetch-reviews --public-only --goods-number A000000239676 --until-source-stop [--page-size 50]
+  oyreviews fetch-reviews --public-only --goods-number A000000239676 --coverage expanded-public [--page-size 50]
+  oyreviews fetch-reviews --public-only --product-url '{PRODUCT_URL_EXAMPLE}' --format csv --out reviews.csv
 
 Options:
   --goods-number <id>       Olive Young goodsNo value, e.g. A000000239676.
   --product-url <url>       Strict Olive Young product detail URL on www.oliveyoung.co.kr or m.oliveyoung.co.kr containing goodsNo=... .
   --count <n>               Maximum deduplicated recent reviews to return (1..1000, default 50 with --coverage cursor). With the default DATETIME_DESC sort this returns newest-first rows. Cannot be combined with --until-source-stop or --coverage expanded-public.
-  --until-source-stop       Follow the primary cursor until Olive Young stops the current session. This is not guaranteed to match the displayed total without auth.
+  --until-source-stop       Follow the primary cursor until Olive Young stops the current session. The result may be smaller than the displayed total.
   --all                     Deprecated alias for --until-source-stop; kept for compatibility but intentionally not documented as exact all-review export.
-  --coverage <mode>         cursor or expanded-public (default cursor). expanded-public fans out across public filters and reports completeness; it is best-effort, not authenticated exact coverage.
+  --coverage <mode>         cursor or expanded-public (default cursor). expanded-public fans out across public filters and reports completeness; it stops at the first sign-in requirement.
   --page-size <n>           Cursor page size (1..100, default 50). 50 is empirically verified for public recent-N cursor fetches; larger values should be revalidated.
   --size <n>                Deprecated alias for --page-size.
   --sort-type <value>       Olive Young sort type (default DATETIME_DESC). expanded-public also uses observed source sort variants.
   --review-type <value>     Olive Young review filter (default ALL). expanded-public also uses observed source review-type variants.
-  --delay-ms <n>            Optional delay between cursor pages (0..10000, default 0). Use this if the server rejects short sequential systematic requests.
-  --cookie <cookie>         Raw Cookie header from an authorized logged-in Olive Young session. Overrides --cookie-file, --from-curl, and OLIVEYOUNG_COOKIE. Redacted from output.
-  --cookie-file <path>      Read a raw Cookie header from a user- or CI-managed local secret file. Redacted from output.
-  --from-curl <path>        Read a copied authenticated cURL request and extract its Cookie header. Preferred when copied from browser DevTools/Network. Redacted from output.
+  --delay-ms <n>            Optional delay between cursor pages (0..10000, default 0). Stop if the source refuses access.
+  --public-only             Ignore private environment settings and reject session inputs. Required for agents.
+  --cookie <cookie>         Private input. Leave unset in agent workflows.
+  --cookie-file <path>      Private input. Leave unset in agent workflows.
+  --from-curl <path>        Private input. Leave unset in agent workflows.
   --include-raw             Include raw source review objects in the JSON result.
   --format <json|csv>       Write JSON or CSV when --out is provided (default json). CSV requires --out.
   --out <path>              Write result data to a file; stdout remains a JSON envelope.
@@ -89,8 +90,8 @@ Options:
   -h, --help                Display this help.
 
 Auth workflow for agents:
-  Public sessions can stop at loginRequired. {AUTH_AGENT_AUTH_LIMITATION_GUIDANCE}
-  Prefer --from-curl or --cookie-file so secrets stay out of command history and transcripts. {AUTH_SECRET_HANDLING_GUIDANCE} {AUTH_BROWSER_BLOCK_GUARDRAIL} Run a small --count 1 check before large --until-source-stop exports; add --delay-ms if requests are rejected.
+  Use --public-only for all agent fetches. {AUTH_AGENT_AUTH_LIMITATION_GUIDANCE}
+  {AUTH_SECRET_HANDLING_GUIDANCE} {AUTH_BROWSER_BLOCK_GUARDRAIL}
 
 Result:
   Returns normalized reviews, pagination state, source metadata, references, and warnings.
@@ -125,12 +126,23 @@ def parse_options(command: str, args: List[str]) -> Tuple[Dict[str, Any], Dict[s
     index = 0
     while index < len(args):
         arg = args[index]
+        if arg.startswith("--") and "=" in arg:
+            raise ValidationError(
+                "Use separate flags and values. Do not supply session inputs to an agent.",
+                code="invalid_parameter",
+                operation_name=command,
+                recovery_action=command_recovery(command),
+            )
         if arg in {"-h", "--help"}:
             cli["help"] = True
             index += 1
             continue
         if arg == "--pretty":
             cli["pretty"] = True
+            index += 1
+            continue
+        if arg == "--public-only" and command == FETCH_REVIEWS_COMMAND:
+            cli["publicOnly"] = True
             index += 1
             continue
         if arg == "--include-raw" and command == FETCH_REVIEWS_COMMAND:
@@ -262,6 +274,7 @@ def write_output_file(result: Dict[str, Any], cli: Dict[str, Any]) -> Tuple[Dict
         response_result = {
             "goodsNumber": result.get("goodsNumber"),
             "reviewCount": len(result.get("reviews", [])),
+            **{key: result[key] for key in ("pagination", "coverage") if key in result},
         }
     else:
         path.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -293,7 +306,9 @@ def run(argv: Optional[List[str]] = None) -> int:
             operation_input = operations.normalize_product_input(input_data)
             result = operations.normalize_product_operation(operation_input)
         else:
-            operation_input = operations.normalize_fetch_reviews_input(input_data)
+            operation_input = operations.normalize_fetch_reviews_input(
+                input_data, public_only=cli.get("publicOnly", False)
+            )
             result = operations.fetch_reviews_operation(operation_input)
 
         response_result, metadata = write_output_file(result, cli)

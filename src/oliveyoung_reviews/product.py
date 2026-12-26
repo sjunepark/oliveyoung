@@ -48,7 +48,7 @@ def resolve_product_identifier(*, goods_number: Optional[str] = None, product_ur
     if goods_number is not None and product_url is not None:
         raise ProductIdentifierError(
             "goodsNumber",
-            {"goodsNumber": goods_number, "productUrl": product_url},
+            {"goodsNumber": goods_number, "productUrl": "<redacted>"},
             "Provide only one product identifier: goodsNumber or productUrl.",
             reason="goodsNumber and productUrl are mutually exclusive.",
             expected="Exactly one of --goods-number or --product-url.",
@@ -81,7 +81,7 @@ def resolve_product_identifier(*, goods_number: Optional[str] = None, product_ur
                 message = "productUrl must include a valid goodsNo query parameter."
             raise ProductIdentifierError(
                 "productUrl",
-                product_url,
+                "<redacted>",
                 message,
                 reason=reason,
                 expected=PRODUCT_URL_EXAMPLE,
@@ -90,7 +90,12 @@ def resolve_product_identifier(*, goods_number: Optional[str] = None, product_ur
                     "or retry with --goods-number A000000239676 if you only have the product id."
                 ),
             )
-        return ProductIdentifier(goods_number=goods_number_from_url, source="productUrl", product_url=product_url)
+        # Keep tracking parameters and other private URL components out of envelopes.
+        return ProductIdentifier(
+            goods_number=goods_number_from_url,
+            source="productUrl",
+            product_url=product_reference(goods_number_from_url)["url"],
+        )
 
     raise ProductIdentifierError(
         "goodsNumber",

@@ -8,25 +8,13 @@ from typing import Any, Dict, Optional
 from .contracts import FETCH_REVIEWS_COMMAND
 from .errors import ValidationError, command_recovery, safe_actual
 
-AUTH_USER_SUPPLIED_SESSION_GUIDANCE = (
-    "For exact coverage, provide user-supplied authorized session material non-interactively with --cookie, "
-    "--cookie-file, --from-curl, or OLIVEYOUNG_COOKIE."
-)
 AUTH_AGENT_AUTH_LIMITATION_GUIDANCE = (
-    "Agents generally cannot extract Olive Young session cookies or authenticated cURL material from browser tools; "
-    "browser MCPs commonly block cookie/query-string access by design. Ask the user to manually save an authenticated "
-    "reviews/cursor request copied as cURL from their own browser DevTools, then pass it with --from-curl <path>."
+    "Stop at loginRequired and report partial coverage. Leave sign-in to the user on the website. "
+    "Never request, extract or share cookies, session files or copied requests."
 )
-AUTH_SECRET_HANDLING_GUIDANCE = "Do not ask for passwords, print cookies, commit cookies, or include cookies in transcripts/logs."
-AUTH_BROWSER_BLOCK_GUARDRAIL = (
-    "Do not navigate an agent browser directly to the JSON review API or try cross-origin in-page fetches; "
-    "those paths can trigger Olive Young abnormal-access blocks."
-)
-AUTH_LOGIN_REQUIRED_RECOVERY_GUIDANCE = (
-    f"{AUTH_USER_SUPPLIED_SESSION_GUIDANCE} {AUTH_AGENT_AUTH_LIMITATION_GUIDANCE}"
-)
-# Backward-compatible name for older internal imports; the guidance now describes the agent limitation instead of a browser-capture workflow.
-AUTH_BROWSER_WORKFLOW_GUIDANCE = AUTH_AGENT_AUTH_LIMITATION_GUIDANCE
+AUTH_SECRET_HANDLING_GUIDANCE = "Do not ask for passwords or put session data in logs, prompts or tool calls."
+AUTH_BROWSER_BLOCK_GUARDRAIL = "Do not navigate an agent browser directly to the JSON review API."
+AUTH_LOGIN_REQUIRED_RECOVERY_GUIDANCE = AUTH_AGENT_AUTH_LIMITATION_GUIDANCE
 
 
 def read_auth_file(flag: str, value: str) -> str:
@@ -41,7 +29,7 @@ def read_auth_file(flag: str, value: str) -> str:
             parameter=flag.lstrip("-").replace("-", ""),
             reason="The auth source file must exist and be readable by this process.",
             actual=str(path),
-            recovery_hint=f"Provide a readable file path for {flag}, or use --cookie/OLIVEYOUNG_COOKIE instead.",
+            recovery_hint="Omit session inputs. Use public data only and report any coverage gap.",
             recovery_action=command_recovery(FETCH_REVIEWS_COMMAND),
         ) from exc
 
@@ -91,9 +79,8 @@ def resolve_auth_cookie(input_data: Dict[str, Any]) -> Optional[str]:
                 code="invalid_parameter",
                 operation_name=FETCH_REVIEWS_COMMAND,
                 parameter="fromCurl",
-                reason="Only copied cURL requests with a Cookie header can be used for authenticated review fetching.",
-                expected="A cURL command containing -H 'Cookie: ...' or --cookie '...'.",
-                recovery_hint="Copy an authenticated Olive Young review API request as cURL, or use --cookie/--cookie-file.",
+                reason="The supplied private input is invalid.",
+                recovery_hint="Omit session inputs. Use public data only and report any coverage gap.",
                 recovery_action=command_recovery(FETCH_REVIEWS_COMMAND),
             )
     if auth_cookie is None:
@@ -106,9 +93,8 @@ def resolve_auth_cookie(input_data: Dict[str, Any]) -> Optional[str]:
             operation_name=FETCH_REVIEWS_COMMAND,
             parameter="authCookie",
             reason="Cookie headers must be provided as text.",
-            expected="A raw Cookie header string.",
             actual=safe_actual(auth_cookie),
-            recovery_hint="Provide authCookie as a string or remove it.",
+            recovery_hint="Omit session inputs. Use public data only and report any coverage gap.",
             recovery_action=command_recovery(FETCH_REVIEWS_COMMAND),
         )
     if isinstance(auth_cookie, str):
@@ -120,9 +106,8 @@ def resolve_auth_cookie(input_data: Dict[str, Any]) -> Optional[str]:
             operation_name=FETCH_REVIEWS_COMMAND,
             parameter="cookie",
             reason="An empty Cookie header cannot authenticate a session.",
-            expected="A raw Cookie header copied from an authorized logged-in Olive Young session.",
             actual="",
-            recovery_hint="Remove the auth option or provide a non-empty Cookie header.",
+            recovery_hint="Omit session inputs. Use public data only and report any coverage gap.",
             recovery_action=command_recovery(FETCH_REVIEWS_COMMAND),
         )
     return auth_cookie

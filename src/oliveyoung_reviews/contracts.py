@@ -35,8 +35,5 @@ FETCH_ALLOWED_ARGUMENTS = frozenset(
         "reviewType",
         "delayMs",
         "includeRaw",
-        "authCookie",
-        "authCookieFile",
-        "authFromCurl",
     }
 )
